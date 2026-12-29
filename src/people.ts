@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { type Access, type Business, type User } from "./access";
 import { insert, save, sent, update } from "./changes";
 import { createInvitation } from "./login";
-import { plantSizes } from "./projects";
+import { plantSizes } from "./worth.ts";
 import { newId, plain } from "./helpers";
 
 function onlyForThoseWhoSeeAll(access: Access, what: string) {

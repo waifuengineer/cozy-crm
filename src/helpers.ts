@@ -4,6 +4,8 @@ export const DAY = 24 * 60 * 60;
 
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
 
+export const now = () => new Date().toISOString();
+
 export function toHex(bytes: ArrayBuffer | Uint8Array) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
