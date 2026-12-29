@@ -1,5 +1,6 @@
 // The tools. Here is only what the AI reads and what it can send. The work is in the other files.
 import { createMcpHandler, McpServer, type McpRequestContext } from "@modelcontextprotocol/server";
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { z } from "zod";
 import dailyReview from "../skills/daily-review/SKILL.md";
@@ -9,7 +10,8 @@ import { annotate } from "./annotations";
 import { archive } from "./archive";
 import { isDay } from "./billing.ts";
 import { recordPayment, saveCharge } from "./charges";
-import { invite, removeUser, saveBusiness } from "./people";
+import { gardenPage, gardenState } from "./garden";
+import { findBusiness, invite, removeUser, saveBusiness } from "./people";
 import { openRecord, search, summary } from "./reads";
 import { saveRecord } from "./records";
 import { saveStage } from "./stages";
@@ -17,6 +19,8 @@ import { saveStage } from "./stages";
 function json(data: object) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
 }
+
+const GARDEN_URI = "ui://cozy-crm/garden.html";
 
 const line = (max: number) => z.string().trim().min(1).max(max);
 
@@ -325,6 +329,62 @@ A note with a project is seen only by the people of its business. A note with on
     },
     async (input) => json(await removeUser(access, input)),
   );
+
+  registerAppTool(
+    server,
+    "view_garden",
+    {
+      title: "View garden",
+      description:
+        "Show the user their projects as a garden: trees and bushes for what is won, pots in a greenhouse for the leads, and a ! on what needs attention. Only for the user to look at. You get a short count, so use the other tools to answer questions.",
+      inputSchema: z.object({ business }),
+      annotations: READS,
+      _meta: { ui: { resourceUri: GARDEN_URI } },
+    },
+    async (input) => {
+      const only = input.business ? findBusiness(access, input.business) : null;
+      const { projects } = await gardenState(access);
+      const seen = projects.filter((project) => !only || project.business === only.id);
+      const count = (place: string) => seen.filter((project) => project.place === place).length;
+      const late = seen.filter((project) => project.late.length).length;
+      return {
+        content: [{ type: "text", text: `The garden is on the user's screen: ${count("bed")} plants, ${count("pot")} pots in the greenhouse, ${count("finished")} finished, ${late} with something late. It is also at ${origin}, with the same login.` }],
+        structuredContent: { business: only?.id ?? null },
+      };
+    },
+  );
+
+  // Only the garden calls it. The apps that know about MCP Apps don't show it to the AI.
+  registerAppTool(
+    server,
+    "garden_data",
+    {
+      title: "Garden data",
+      description: "What the garden draws. Only for the garden itself: use summary instead.",
+      inputSchema: z.object({}),
+      annotations: READS,
+      _meta: { ui: { resourceUri: GARDEN_URI, visibility: ["app"] } },
+    },
+    async () => json(await gardenState(access)),
+  );
+
+  registerAppResource(server, "Garden", GARDEN_URI, { description: "The projects drawn as a garden" }, async () => ({
+    contents: [
+      {
+        uri: GARDEN_URI,
+        mimeType: RESOURCE_MIME_TYPE,
+        text: gardenPage("chat", origin),
+        _meta: {
+          ui: {
+            // It may load the files of this server and nothing else.
+            csp: { resourceDomains: [origin] },
+            availableDisplayModes: ["inline", "fullscreen"],
+            prefersBorder: true,
+          },
+        },
+      },
+    ],
+  }));
 
   return server;
 }

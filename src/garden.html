@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#173f2f">
+<title>Cozy CRM</title>
+<link rel="icon" href="{{origin}}/icon-192.png">
+<link rel="apple-touch-icon" href="{{origin}}/icon-192.png">
+<link rel="manifest" href="{{origin}}/manifest.webmanifest">
+<link rel="stylesheet" href="{{origin}}/garden.css">
+</head>
+<body data-place="{{place}}">
+<header>
+  <div id="title">
+    <h1></h1>
+    <span id="date"></span>
+    <select id="business" hidden></select>
+  </div>
+  <dl id="numbers"></dl>
+</header>
+<main>
+  <div id="sky" aria-hidden="true"></div>
+  <div id="scroll">
+    <div id="world">
+      <canvas id="picture" aria-hidden="true"></canvas>
+      <div id="labels"></div>
+      <section id="card" hidden></section>
+    </div>
+  </div>
+  <div id="bar" hidden></div>
+  <section id="away" hidden></section>
+  <p id="message" role="status"></p>
+  <button id="expand" hidden></button>
+</main>
+<aside>
+  <button id="handle" aria-expanded="false"></button>
+  <div id="lists"></div>
+  <footer>
+    <p id="hint"></p>
+    <form method="post" action="/logout" hidden><button></button></form>
+  </footer>
+</aside>
+<script type="module" src="{{origin}}/garden.js"></script>
+</body>
+</html>
