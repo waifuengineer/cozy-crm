@@ -1,0 +1,17 @@
+name: Update Cozy CRM
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  update:
+    if: github.repository != 'waifuengineer/cozy-crm'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: |
+          git fetch https://github.com/waifuengineer/cozy-crm.git main
+          git show FETCH_HEAD:update.sh > ../update.sh
+          bash ../update.sh
+          git push

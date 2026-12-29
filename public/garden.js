@@ -143,6 +143,7 @@ function resize() {
   const next = Math.min(3, Math.max(small() ? 1 : 2, Math.floor(fit * ratio) / ratio));
   const world = $("world");
   scale = next;
+  document.body.classList.toggle("far", scale < 1.6);
   world.style.setProperty("--px", `${scale}px`);
   world.style.width = `${scene.width * scale}px`;
   world.style.height = `${scene.height * scale}px`;

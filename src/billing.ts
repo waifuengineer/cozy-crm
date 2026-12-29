@@ -19,13 +19,16 @@ const MONTHS: Record<Frequency, number> = { once: 0, fortnightly: 1, monthly: 1,
 const lastDay = (year: number, month: number) =>
   month === 2 ? (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
 
-const parts = (day: string) => day.split("-").map(Number) as [number, number, number];
+const parts = (day: string): [number, number, number] => [Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8))];
+
+// This runs thousands of times for a big garden, so the two digits are ready beforehand.
+const TWO = Array.from({ length: 32 }, (_, number) => String(number).padStart(2, "0"));
 
 // "months" counts from year 0. A day that the month doesn't have becomes its last day.
 function dayIn(months: number, day: number) {
   const [year, month] = [Math.floor(months / 12), (months % 12) + 1];
   const real = Math.min(day, lastDay(year, month));
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(real).padStart(2, "0")}`;
+  return `${year}-${TWO[month]}-${TWO[real]}`;
 }
 
 const monthOf = (day: string) => {

@@ -1,6 +1,7 @@
 // What the garden shows. The drawing is in public/scene.js, and what each plant looks like in worth.ts.
 import { env } from "cloudflare:workers";
 import { businessIds, type Access } from "./access";
+import { total } from "./billing.ts";
 import { update } from "./changes";
 import gardenHtml from "./garden.html";
 import { now, today } from "./helpers";
@@ -14,10 +15,9 @@ export const gardenPage = (place: "web" | "chat", origin: string, lang = "en") =
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 // What makes a plant wilt, the oldest first.
-function lateThings(project: Project, day: string) {
+function lateThings(project: Project, day: string, dues = unpaid(project, day)) {
   const todos = lateTodos(project, day).map((todo) => ({ kind: todo.client ? "follow_up" : "todo", text: todo.text, client: todo.client, days: daysBetween(todo.due_on!, day) }));
-  const dues = unpaid(project, day);
-  const charge = dues.length ? [{ kind: "charge", amount: fromCents(dues.reduce((sum, due) => sum + due.amount, 0)), days: daysBetween(dues[0].on, day) }] : [];
+  const charge = dues.length ? [{ kind: "charge", amount: fromCents(total(dues)), days: daysBetween(dues[0].on, day) }] : [];
   return [...charge, ...todos].sort((a, b) => b.days - a.days);
 }
 
@@ -29,13 +29,13 @@ export async function gardenState(access: Access) {
   for (const project of projects) {
     const day = dayOf(project.business);
     const money = moneyOf(project, day);
-    const total = totals.get(project.business.id)!;
-    total.fixed += money.fixed;
-    total.month += money.month;
-    total.potential += money.potential;
+    const sums = totals.get(project.business.id)!;
+    sums.fixed += money.fixed;
+    sums.month += money.month;
+    sums.potential += money.potential;
     const plant = plantOf(project, day);
     if (plant.place === "gone") continue;
-    const late = plant.place === "finished" ? [] : lateThings(project, day);
+    const late = plant.place === "finished" ? [] : lateThings(project, day, money.dues);
     const steps = project.stages.map((stage) => OPEN.indexOf(stage.status) + 1);
     plants.push({
       id: project.id,

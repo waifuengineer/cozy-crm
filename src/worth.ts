@@ -46,15 +46,17 @@ function quoted(stage: Stage, day: string) {
 // The last day of the twelve months that start on a day.
 const yearFrom = (day: string) => addDays(addMonths(day, 12), -1);
 
-export type Money = { fixed: number; month: number; potential: number; late: number };
+export type Money = { fixed: number; month: number; potential: number; late: number; dues: Due[] };
 
 export function moneyOf(project: Project, day: string, month = day.slice(0, 7)): Money {
   const { from, to } = monthRange(month);
+  const dues = unpaid(project, day);
   return {
     fixed: wonLines(project).filter((charge) => isRecurring(charge) && isCurrent(charge, day)).reduce((sum, charge) => sum + perMonth(charge), 0),
     month: chargedLines(project).reduce((sum, charge) => sum + total(duesBetween(charge, from, to)), 0),
     potential: project.stages.filter((stage) => OPEN.includes(stage.status)).reduce((sum, stage) => sum + quoted(stage, day), 0),
-    late: total(unpaid(project, day)),
+    late: total(dues),
+    dues,
   };
 }
 
