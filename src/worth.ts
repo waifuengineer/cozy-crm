@@ -11,17 +11,18 @@ export const OPEN = ["lead", "qualified", "proposal", "negotiation"];
 
 export const hasOpenStage = (project: Project) => project.stages.some((stage) => OPEN.includes(stage.status));
 
-// Lines that really are charged. Cancelling a stage ends them that day.
-export function chargedLines(project: Project): Charge[] {
-  return project.stages.flatMap((stage) => {
-    if (stage.status === "won") return stage.charges;
-    if (stage.status !== "cancelled") return [];
-    return stage.charges.map((charge) => ({
-      ...charge,
-      ends_on: charge.ends_on && charge.ends_on < stage.ended_on! ? charge.ends_on : stage.ended_on,
-    }));
-  });
+// The charges of a stage, as they really are. Cancelling it ends them that day.
+export function chargesOf(stage: Stage): Charge[] {
+  if (stage.status !== "cancelled") return stage.charges;
+  return stage.charges.map((charge) => ({
+    ...charge,
+    ends_on: charge.ends_on && charge.ends_on < stage.ended_on! ? charge.ends_on : stage.ended_on,
+  }));
 }
+
+// What has to be paid: the charges of what was won, also if it was cancelled later.
+export const chargedLines = (project: Project) =>
+  project.stages.filter((stage) => stage.status === "won" || stage.status === "cancelled").flatMap(chargesOf);
 
 const wonLines = (project: Project) => project.stages.filter((stage) => stage.status === "won").flatMap((stage) => stage.charges);
 
@@ -48,11 +49,10 @@ const yearFrom = (day: string) => addDays(addMonths(day, 12), -1);
 export type Money = { fixed: number; month: number; potential: number; late: number };
 
 export function moneyOf(project: Project, day: string, month = day.slice(0, 7)): Money {
-  const lines = wonLines(project);
   const { from, to } = monthRange(month);
   return {
-    fixed: lines.filter((charge) => isRecurring(charge) && isCurrent(charge, day)).reduce((sum, charge) => sum + perMonth(charge), 0),
-    month: lines.reduce((sum, charge) => sum + total(duesBetween(charge, from, to)), 0),
+    fixed: wonLines(project).filter((charge) => isRecurring(charge) && isCurrent(charge, day)).reduce((sum, charge) => sum + perMonth(charge), 0),
+    month: chargedLines(project).reduce((sum, charge) => sum + total(duesBetween(charge, from, to)), 0),
     potential: project.stages.filter((stage) => OPEN.includes(stage.status)).reduce((sum, stage) => sum + quoted(stage, day), 0),
     late: total(unpaid(project, day)),
   };

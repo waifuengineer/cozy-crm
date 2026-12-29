@@ -1,7 +1,7 @@
 // How a stage is charged, and what was paid.
 import { env } from "cloudflare:workers";
 import type { Access } from "./access";
-import { addDays, addMonths, duesBetween, nextDue, total, type Frequency } from "./billing.ts";
+import { addDays, addMonths, dayOf, duesBetween, nextDue, total, type Frequency } from "./billing.ts";
 import { insert, save, update, type Entry } from "./changes";
 import { newId, now, today } from "./helpers";
 import { loadProject, needed, projectOf, type Charge } from "./projects";
@@ -58,11 +58,12 @@ export async function saveCharge(access: Access, input: ChargeInput) {
   // Something charged once, or a line where nothing has happened yet, is just corrected.
   if (!newTerms || current.frequency === "once" || !happened) {
     changed.starts_on = input.starts_on ?? current.starts_on;
+    if (input.starts_on || changed.frequency !== current.frequency) changed.day = null;
     changed.ends_on = changed.frequency === "once" && input.ends_on === undefined ? null : endOf(changed, input);
     if (input.ends_on === undefined) checkEnd(changed);
-    const { name, installments, amount, frequency, starts_on, ends_on } = changed;
+    const { name, installments, amount, frequency, starts_on, ends_on, day: dayOfMonth } = changed;
     const ending = input.ends_on && !newTerms ? `the charge of ${say(amount)} ends on ${ends_on}` : `changed a charge: ${say(amount)} ${FREQUENCY_WORDS[frequency]} from ${starts_on}${ends_on ? ` to ${ends_on}` : ""}`;
-    await save(access, [update("charges", current.id, { name, installments, amount, frequency, starts_on, ends_on })], [log(ending)]);
+    await save(access, [update("charges", current.id, { name, installments, amount, frequency, starts_on, ends_on, day: dayOfMonth ?? null })], [log(ending)]);
     return { saved: true, charge: showCharge(changed, day) };
   }
 
@@ -71,7 +72,9 @@ export async function saveCharge(access: Access, input: ChargeInput) {
   const next = nextDue(current, from);
   if (!next && !input.starts_on) throw new Error("This charge is over. Add a new one with stage.");
   const starts_on = changed.frequency === current.frequency && next ? next.on : from;
-  const fresh: Charge = { ...changed, id: newId("chg"), starts_on, ends_on: current.ends_on, paid: 0 };
+  // Its day of the month stays, also when the new amount starts in a short month.
+  const sameDay = changed.frequency === current.frequency ? dayOf(current) : null;
+  const fresh: Charge = { ...changed, id: newId("chg"), starts_on, ends_on: current.ends_on, day: sameDay, paid: 0 };
   fresh.ends_on = fresh.frequency === "once" ? null : endOf(fresh, input);
   checkEnd(fresh);
   const { paid: _, ...row } = fresh;
@@ -85,7 +88,7 @@ export async function saveCharge(access: Access, input: ChargeInput) {
 }
 
 function endOf(charge: Pick<Charge, "amount" | "frequency" | "starts_on" | "ends_on">, input: ChargeInput) {
-  if (input.times) return duesBetween({ ...charge, ends_on: null }, charge.starts_on, addMonths(charge.starts_on, input.times * 3))[input.times - 1].on;
+  if (input.times && charge.frequency !== "once") return duesBetween({ ...charge, ends_on: null }, charge.starts_on, addMonths(charge.starts_on, input.times * 3))[input.times - 1].on;
   return input.ends_on === undefined ? charge.ends_on : input.ends_on;
 }
 
@@ -138,12 +141,13 @@ export async function recordPayment(access: Access, input: PaymentInput) {
 
   const after = await loadProject(access, project.id);
   const late = unpaid(after, day);
+  const next = unpaid(after, addMonths(day, 4)).find((due) => due.on >= day);
   return {
     saved: true,
     payment: { id: payment.id, amount: fromCents(amount), currency, paid_on, counts_for: charge ? { charge: charge.id, ...(charge.name && { name: charge.name }) } : "the whole project, oldest debt first" },
     project: { id: project.id, name: project.name },
     still_late: fromCents(total(late)),
-    next_charge: chargedLines(after).map((line) => nextDue(line, addDays(day, 1))).filter((due) => due !== null).sort((a, b) => a.on.localeCompare(b.on)).map((due) => ({ on: due.on, amount: fromCents(due.amount) }))[0] ?? null,
+next_charge: next ? { on: next.on, missing: fromCents(next.amount) } : null,
     ...(same && { warning: `There was already a payment of the same amount on the same day, ${same}. If it is the same one, void this one.` }),
     ...(!lines.length && hasOpenStage(project) && { note: "Nothing is won in this project yet, so it counts as an advance." }),
   };

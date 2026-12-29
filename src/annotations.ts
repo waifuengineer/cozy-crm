@@ -61,6 +61,7 @@ export async function annotate(access: Access, input: AnnotateInput) {
   const folder = project?.business.folder_url;
   return {
     saved: true, id, kind: what,
+    ...(isTodo && { due_on: input.due_on ?? null }),
     ...(project && { project: project.name }),
     ...(client && { client: client.name }),
     ...(isTodo && !input.due_on && { note: "It has no day, so it won't show up as late." }),

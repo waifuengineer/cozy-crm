@@ -7,7 +7,7 @@ import { findBusiness, listBusinesses } from "./people";
 import { showCharge } from "./charges";
 import { loadProject, loadProjects, projectsOf, seesAnnotation, seesProject, type Project, type Stage, type Status } from "./projects";
 import { findClient } from "./records";
-import { clock, fromCents, moneyOf, OPEN, plantOf, unpaid } from "./worth.ts";
+import { chargesOf, clock, fromCents, moneyOf, OPEN, plantOf, unpaid } from "./worth.ts";
 
 // Only some projects are shown at once. The rest are counted.
 const MANY = 50;
@@ -157,7 +157,7 @@ function showStage(stage: Stage, day: string) {
       id: stage.id, name: stage.name, status: stage.status, amount: stage.amount === null ? null : fromCents(stage.amount),
       sent_on: stage.sent_on, expected_close_on: stage.expected_close_on, won_on: stage.won_on, ended_on: stage.ended_on, reason: stage.reason,
     }),
-    ...(stage.charges.length && { charges: stage.charges.map((charge) => showCharge(charge, day)) }),
+    ...(stage.charges.length && { charges: chargesOf(stage).map((charge) => showCharge(charge, day)) }),
   };
 }
 
@@ -251,6 +251,8 @@ function agenda(projects: Project[], days: number) {
   };
 }
 
+const nextStep = ({ todos: [todo] }: Project) => (todo ? `${todo.text}${todo.due_on ? ` (${todo.due_on})` : ""}` : "nothing planned");
+
 function pipeline(projects: Project[]) {
   const dayOf = clock();
   const open = projects.flatMap((project) =>
@@ -269,9 +271,9 @@ function pipeline(projects: Project[]) {
       .slice(0, MANY)
       .map(({ project, stage, amount }) => dropNulls({
         project: project.name, project_id: project.id, business: project.business.name, clients: project.clients.map((client) => client.name),
-        stage: stage.name, stage_id: stage.id, status: stage.status, amount: fromCents(amount), currency: project.business.currency,
-        sent_on: stage.sent_on, expected_close_on: stage.expected_close_on, since: stage.created_at.slice(0, 10),
-        next: project.todos.find((todo) => todo.due_on)?.text ?? null,
+        stage: stage.name, stage_id: stage.id, status: stage.status, amount: fromCents(amount) || "not quoted yet", currency: project.business.currency,
+        sent_on: stage.sent_on, expected_close_on: stage.expected_close_on, opened_on: stage.created_at.slice(0, 10),
+        next_step: nextStep(project),
       })),
     ...(open.length > MANY && { more: `Only ${MANY} of ${open.length} are shown. Ask for one business.` }),
   };

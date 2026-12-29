@@ -95,3 +95,11 @@ test("checks days", () => {
   for (const wrong of ["2026-02-29", "2026-13-01", "2026-1-1", "tomorrow", "2026-04-31", ""]) assert.ok(!isDay(wrong), wrong);
   assert.deepEqual(monthRange("2026-02"), { from: "2026-02-01", to: "2026-02-28" });
 });
+
+test("a charge that starts again in a short month remembers its day", () => {
+  const dues = (frequency, day) => duesBetween({ amount: 1, frequency, starts_on: "2027-02-28", ends_on: null, day }, "2027-02-01", "2027-04-30").map((due) => due.on.slice(5));
+  assert.deepEqual(dues("monthly", 31), ["02-28", "03-31", "04-30"]);
+  assert.deepEqual(dues("monthly", 29), ["02-28", "03-29", "04-29"]);
+  assert.deepEqual(dues("fortnightly", 30), ["02-28", "03-15", "03-30", "04-15", "04-30"]);
+  assert.deepEqual(dues("fortnightly", 31), ["02-28", "03-15", "03-31", "04-15", "04-30"]);
+});

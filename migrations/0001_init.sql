@@ -134,6 +134,7 @@ CREATE TABLE charges (
   installments INTEGER NOT NULL DEFAULT 0, -- one fixed price paid in parts, so it isn't recurring income
   starts_on TEXT NOT NULL,
   ends_on TEXT,
+  day INTEGER, -- the day of the month, when it isn't the one in starts_on
   created_at TEXT NOT NULL,
   archived_at TEXT
 );

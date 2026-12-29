@@ -46,8 +46,8 @@ const emailKey = (email: string | null | undefined) => email?.trim().toLowerCase
 
 async function similarClients(input: ClientInput) {
   const { results } = await env.DB.prepare(
-    "SELECT id, name, company, phone, email, archived_at IS NOT NULL AS archived FROM clients WHERE phone_key = ? OR email_key = ? LIMIT 5",
-  ).bind(phoneKey(input.phone), emailKey(input.email)).all();
+    "SELECT id, name, company, phone, email, archived_at IS NOT NULL AS archived FROM clients WHERE (phone_key = ? OR email_key = ?) AND id <> ? LIMIT 5",
+  ).bind(phoneKey(input.phone), emailKey(input.email), input.id ?? "").all();
   return results;
 }
 
@@ -95,7 +95,7 @@ async function prepareClient(input: ClientInput, allowDuplicate: boolean, statem
     if (input.referred_by === current?.id) throw new Error("A client can't refer themselves.");
     await findClient(input.referred_by);
   }
-  if (!current && !allowDuplicate) {
+  if (!allowDuplicate) {
     const duplicates = await similarClients(input);
     if (duplicates.length) return { duplicates };
   }

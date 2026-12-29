@@ -20,7 +20,7 @@ const KINDS: Record<string, { table: string; name: string }> = {
   bus: { table: "businesses", name: "business" },
 };
 
-type Target = { id: string; table: string; kind: string; label: string; project?: Project; client?: string; business?: Business; warning?: string };
+type Target = { id: string; table: string; kind: string; label: string; project?: Project; client?: string; business?: Business; warning?: string; note?: string };
 
 export async function archive(access: Access, input: { ids: string[]; restore?: boolean; confirmed?: boolean }) {
   const targets: Target[] = [];
@@ -44,7 +44,7 @@ export async function archive(access: Access, input: { ids: string[]; restore?: 
     })),
   );
   return {
-    [input.restore ? "restored" : "archived"]: targets.map(({ id, kind, label }) => ({ id, kind, name: label })),
+    [input.restore ? "restored" : "archived"]: targets.map(({ id, kind, label, note }) => ({ id, kind, name: label, ...(note && { note }) })),
     ...(!input.restore && { note: "Nothing was deleted. Send the same ids with restore to bring them back." }),
   };
 }
@@ -62,7 +62,7 @@ async function findTarget(access: Access, id: string, restore: boolean): Promise
     const projects = restore ? [] : await projectsOf(access, id);
     return {
       ...base, label: client.name, client: id,
-      ...(projects.length && { warning: `${client.name} is in ${projects.length === 1 ? "the project" : "the projects"} ${projects.map((project) => project.name).join(", ")}. Archiving the client leaves the projects as they are.` }),
+      ...(projects.length && { note: `${client.name} is still in ${projects.map((project) => project.name).join(", ")}. Archiving a client leaves the projects as they are.` }),
     };
   }
 

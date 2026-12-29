@@ -4,7 +4,7 @@ import { type Access, type Business, type User } from "./access";
 import { insert, save, sent, update } from "./changes";
 import { createInvitation } from "./login";
 import { plantSizes } from "./worth.ts";
-import { newId, plain } from "./helpers";
+import { newId, now, plain } from "./helpers";
 
 function onlyForThoseWhoSeeAll(access: Access, what: string) {
   if (!access.user.sees_all) throw new Error(`Only someone who sees everything can ${what}.`);
@@ -181,11 +181,11 @@ export async function invite(access: Access, input: InviteInput, origin: string)
     };
   }
 
-  const { code, expires_at } = await createInvitation({ name: input.name, seesAll: input.sees_all ?? false, businesses: businesses.map((business) => business.id) });
+  const { id, code, expires_at } = await createInvitation({ name: input.name, seesAll: input.sees_all ?? false, businesses: businesses.map((business) => business.id) });
   const what = input.sees_all ? "everything" : names(businesses);
   await save(access, [], [{ action: "invited", admin: true, detail: `Invited ${input.name} to see ${what}` }]);
   return {
-    code, expires_at, name: input.name, will_see: what,
+    id, code, expires_at, name: input.name, will_see: what,
     how: `${input.name} opens ${origin} for the garden, or connects ${origin}/mcp to their AI, chooses "I have an invitation" and types the code. It works once.`,
     folders: businesses.filter((business) => business.folder_url).map((business) => ({ business: business.name, folder_url: business.folder_url })),
   };
@@ -193,11 +193,8 @@ export async function invite(access: Access, input: InviteInput, origin: string)
 
 export async function removeUser(access: Access, input: { user: string; businesses?: string[] }) {
   onlyForThoseWhoSeeAll(access, "remove people");
-  const cancelled = await env.DB.prepare("DELETE FROM invitations WHERE id = ? AND used_at IS NULL RETURNING name").bind(input.user).first<{ name: string }>();
-  if (cancelled) return { cancelled_invitation: cancelled.name };
-
   const person = pick((await listPeople()).filter(called(input.user)), input.user);
-  if (!person) throw new Error(`Nobody is called ${input.user}.`);
+  if (!person) return cancelInvitation(access, input.user);
   if (person.is_owner) throw new Error("The owner can't be removed, so that nobody is left out of their own CRM.");
   if (person.id === access.user.id) throw new Error("You can't remove yourself. Ask someone else who sees everything.");
 
@@ -235,6 +232,16 @@ export async function removeUser(access: Access, input: { user: string; business
     ...(lost.length && { note: "It was their only business, so the account was closed. Their sessions are closed too." }),
     folders: folders(access.businesses.filter((business) => person.sees_all || person.businesses.includes(business.id))),
   };
+}
+
+async function cancelInvitation(access: Access, text: string) {
+  const { results } = await env.DB.prepare("SELECT id, name FROM invitations WHERE used_at IS NULL AND expires_at > ?").bind(now()).all<{ id: string; name: string }>();
+  const found = results.filter((invitation) => invitation.id === text || plain(invitation.name) === plain(text));
+  if (!found.length) throw new Error(`Nobody is called ${text}, with an account or with a pending invitation.`);
+  if (found.length > 1) throw new Error(`There are several pending invitations for ${text}. Use the id: ${found.map((invitation) => invitation.id).join(", ")}.`);
+  const [{ id, name }] = found;
+  await save(access, [env.DB.prepare("DELETE FROM invitations WHERE id = ?").bind(id)], [{ action: "invitation_cancelled", admin: true, detail: `Cancelled the invitation of ${name}` }]);
+  return { cancelled_invitation: name, note: "The code doesn't work anymore. They never had an account." };
 }
 
 const folders = (businesses: Business[]) =>

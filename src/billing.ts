@@ -3,7 +3,14 @@
 
 export type Frequency = "once" | "fortnightly" | "monthly" | "every_2_months" | "every_3_months";
 
-export type Schedule = { amount: number; frequency: Frequency; starts_on: string; ends_on: string | null };
+export type Schedule = {
+  amount: number;
+  frequency: Frequency;
+  starts_on: string;
+  ends_on: string | null;
+  // The day of the month when it isn't the one in starts_on: a charge of the 31st that starts in February.
+  day?: number | null;
+};
 
 export type Due = { on: string; amount: number };
 
@@ -43,12 +50,19 @@ export function isDay(text: string) {
 
 export const monthRange = (month: string) => ({ from: `${month}-01`, to: dayIn(monthOf(`${month}-01`), 31) });
 
+// The day of the month it goes by, to keep it when the charge changes. For a fortnight, the last day of any month is 31.
+export function dayOf({ frequency, starts_on, day }: Schedule) {
+  if (day) return day;
+  const [year, month, date] = parts(starts_on);
+  return frequency === "fortnightly" && date === lastDay(year, month) ? 31 : date;
+}
+
 // The days of the month when it is charged. A fortnight is two charges a month, 15 days apart:
 // the 1st and the 16th, the 5th and the 20th. The 15th goes with the last day of the month, as payrolls do.
-function daysOfMonth({ frequency, starts_on }: Schedule) {
-  const [year, month, day] = parts(starts_on);
-  if (frequency !== "fortnightly") return [day];
-  if (day === 15 || day === lastDay(year, month)) return [15, 31];
+function daysOfMonth(schedule: Schedule) {
+  const day = dayOf(schedule);
+  if (schedule.frequency !== "fortnightly") return [day];
+  if (day === 15 || day === 31) return [15, 31];
   const first = day > 15 ? day - 15 : day;
   return [first, first + 15];
 }

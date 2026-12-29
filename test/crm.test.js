@@ -1,6 +1,8 @@
 // The tools, through a real MCP client, against a real local Worker.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { addDays, addMonths } from "../src/billing.ts";
 import { ADMIN, connectAs, startServer } from "./server.js";
 
@@ -32,6 +34,19 @@ test("the tools say what they do to the data", async () => {
   assert.match(crm.client.getInstructions(), new RegExp(`Kaze, who sees everything.*Carpentry \\(MXN, ${ZONE}\\)`));
 });
 
+test("serves the skills, and they only name tools and fields that exist", async () => {
+  const client = new SkillsClient(crm.client);
+  const { skills } = await client.list();
+  assert.deepEqual(skills.map((skill) => skill.frontmatter.name), ["daily-review", "using-the-crm"]);
+  const { tools } = await crm.client.listTools();
+  const known = JSON.stringify(tools);
+  for (const skill of skills) {
+    const read = await client.read(skill);
+    assert.ok(read.verified);
+    for (const [, word] of readFileSync(`skills/${skill.frontmatter.name}/SKILL.md`, "utf8").matchAll(/`([a-z_]+)(?:: \w+)?`/g)) assert.ok(known.includes(`"${word}"`), word);
+  }
+});
+
 test("a lead is a client with a project in lead", async () => {
   const saved = await crm("save_record", {
     client: { name: "Laura Núñez", company: "Café Azul", phone: "+52 (833) 123-4567", email: "Laura@Example.com", source: "Instagram", extra: { Birthday: "May 3" } },
@@ -54,6 +69,9 @@ test("finds a client that exists by phone or email, and saves nothing", async ()
     assert.equal(answer.possible_duplicates[0].name, "Laura Núñez");
   }
   assert.deepEqual((await crm("search", { text: "never saved" })).projects, []);
+  const { client: other } = await crm("save_record", { client: { name: "Lau" } });
+  assert.equal((await crm("save_record", { client: { id: other.id, phone: "8331234567" } })).possible_duplicates[0].name, "Laura Núñez");
+  await crm("archive", { ids: [other.id] });
   const answer = await crm("save_record", { client: { name: "Pedro Núñez", phone: "8331234567" }, allow_duplicate: true });
   assert.equal(answer.saved, true);
 });
@@ -95,6 +113,7 @@ test("the stages go from lead to won or lost", async () => {
   assert.match(win.stage.next, /save_charge/);
   await assert.rejects(crm("save_stage", { id, status: "lost", reason: "They left" }), /cancelled/);
   await assert.rejects(crm("save_stage", { id, status: "cancelled", on: "2026-04-01" }), /before the day it was won/);
+  await assert.rejects(crm("save_stage", { id, status: "cancelled", on: addDays(today, 5) }), /hasn't come yet.*save_charge/);
   await crm("save_stage", { id, status: "cancelled", on: "2026-05-01", reason: "Moved away" });
   [stage] = (await crm("open_record", { id: project.id })).stages;
   assert.deepEqual([stage.won_on, stage.ended_on], ["2026-04-05", "2026-05-01"]);
@@ -118,6 +137,17 @@ test("changing the amount leaves the past as it was", async () => {
   assert.deepEqual(stages[0].charges.map((line) => [line.amount, line.ends_on]), [[1000, addDays(next, -1)], [1500, null]]);
   assert.equal(money.late, 3000);
   assert.equal(money.fixed_income, 1000);
+});
+
+test("a charge of the last day of the month keeps it when its price changes in February", async () => {
+  const project = await won("Rent");
+  const { charge } = await crm("save_charge", { stage: project.stage, amount: 100, frequency: "monthly", starts_on: "2026-10-31" });
+  const change = await crm("save_charge", { id: charge.id, amount: 120, starts_on: "2027-02-01" });
+  assert.equal(change.charge.starts_on, "2027-02-28");
+  await crm("save_charge", { id: change.charge.id, ends_on: "2027-04-30" });
+  await crm("save_stage", { id: project.stage, status: "cancelled" });
+  const [, line] = (await crm("open_record", { id: project.id })).stages[0].charges;
+  assert.deepEqual([line.ends_on, line.next_on], [today, null]);
 });
 
 test("a charge that hasn't happened is only corrected", async () => {
@@ -145,6 +175,7 @@ test("payments: partial, ahead of time, to the right charge, and voided", async 
   const first = await crm("record_payment", { project: project.id, amount: 400 });
   assert.equal(first.payment.counts_for.charge, charge.id);
   assert.equal(first.still_late, 600);
+  assert.deepEqual(first.next_charge, { on: today, missing: 1000 });
   const again = await crm("record_payment", { project: project.id, amount: 400 });
   assert.match(again.warning, /already a payment/);
   await assert.rejects(crm("record_payment", { void: again.payment.id }), /Send the reason/);
@@ -275,8 +306,7 @@ test("archiving warns about money, hides, and can be undone", async () => {
   assert.equal((await crm("open_record", { id: project.id })).money.fixed_income, 0);
 
   const [client] = (await crm("search", { text: "raul", type: "client" })).clients;
-  assert.match((await crm("archive", { ids: [client.id] })).warnings[0], /Own workshop.*leaves the projects/);
-  await crm("archive", { ids: [client.id], confirmed: true });
+  assert.match((await crm("archive", { ids: [client.id] })).archived[0].note, /Own workshop.*leaves the projects/);
   assert.deepEqual((await crm("search", { text: "raul", type: "client" })).clients, []);
   assert.equal((await crm("search", { text: "own workshop" })).projects.length, 1);
   await assert.rejects(crm("archive", { ids: ["pay_123"] }), /voided/);
@@ -287,4 +317,10 @@ test("moving a project keeps its history, only between the same currency", async
   await assert.rejects(crm("save_record", { project: { id: project.id, business: "Agenda" } }), /can't move/);
   await crm("save_record", { project: { id: project.id, business: "Zone 0" } });
   assert.equal((await crm("open_record", { id: project.id })).project.business, "Zone 0");
+});
+
+// Last, because connecting the same app again ends its session before.
+test("an app that speaks the old protocol works too", async () => {
+  const old = await connectAs(server, ADMIN, "legacy");
+  assert.equal((await old("summary", { what: "businesses" })).businesses[0].name, "Carpentry");
 });

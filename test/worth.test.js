@@ -54,7 +54,7 @@ test("cancelling ends the charges that day. What was due is still owed", () => {
   const over = project([stage("cancelled", [charge(1000, "monthly", "2026-04-15")], { won_on: "2026-04-15", ended_on: "2026-05-20" })]);
   assert.deepEqual(unpaid(over, "2026-09-01").map((due) => due.on), ["2026-04-15", "2026-05-15"]);
   assert.equal(moneyOf(over, TODAY).fixed, 0);
-  assert.equal(moneyOf(over, TODAY, "2026-05").month, 0);
+  assert.deepEqual(["2026-05", "2026-06"].map((month) => moneyOf(over, TODAY, month).month), [100000, 0]);
 });
 
 test("a pot until it is won, then a tree if it repeats and a bush if it doesn't", () => {

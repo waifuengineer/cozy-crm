@@ -28,7 +28,9 @@ export async function saveStage(access: Access, input: StageInput) {
 
 export function prepareStage(project: Pick<Project, "id" | "name" | "business" | "stages">, input: StageInput, statements: D1PreparedStatement[], entries: Entry[]) {
   const current = input.id ? project.stages.find((stage) => stage.id === input.id)! : null;
-  const day = input.on ?? today(project.business.timezone);
+  const todayIs = today(project.business.timezone);
+  const day = input.on ?? todayIs;
+  if (day > todayIs) throw new Error(`${day} hasn't come yet. If something that was won ends that day, send ends_on for its charges with save_charge.`);
   const status = input.status ?? current?.status ?? "lead";
   const id = current?.id ?? newId("stg");
   const name = input.name ?? current?.name ?? `Stage ${project.stages.length + 1}`;
@@ -67,7 +69,7 @@ export function prepareStage(project: Pick<Project, "id" | "name" | "business" |
       action: moves ? `stage_${status}` : "stage_changed",
       business: project.business.id,
       project: project.id,
-      detail: moves ? `${project.name}: ${name} ${words[status]}${row.reason ? ` (${row.reason})` : ""}` : `${project.name}: changed ${name}`,
+      detail: moves ? `${project.name}: ${name} ${words[status]}${input.on && input.on !== todayIs ? ` on ${day}` : ""}${row.reason ? ` (${row.reason})` : ""}` : `${project.name}: changed ${name}`,
     });
   }
 

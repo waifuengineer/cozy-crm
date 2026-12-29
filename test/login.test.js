@@ -197,7 +197,7 @@ test("codes expire, and can be cancelled", async () => {
   assert.equal((await post(server.url, await filled(server, { username: "late", password: "a-long-enough-one", code: late.code }))).status, 400);
   const gone = await admin("invite", { name: "Gone", businesses: ["Solar"] });
   const [pending] = (await admin("summary", { what: "businesses" })).pending_invitations;
-  assert.deepEqual(await admin("remove_user", { user: pending.id }), { cancelled_invitation: "Gone" });
+  assert.equal((await admin("remove_user", { user: pending.id })).cancelled_invitation, "Gone");
   assert.equal((await post(server.url, await filled(server, { username: "gone", password: "a-long-enough-one", code: gone.code }))).status, 400);
 });
 
