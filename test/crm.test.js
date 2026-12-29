@@ -117,6 +117,7 @@ test("the stages go from lead to won or lost", async () => {
   await crm("save_stage", { id, status: "cancelled", on: "2026-05-01", reason: "Moved away" });
   [stage] = (await crm("open_record", { id: project.id })).stages;
   assert.deepEqual([stage.won_on, stage.ended_on], ["2026-04-05", "2026-05-01"]);
+  await assert.rejects(crm("save_stage", { id, status: "lost", reason: "x" }), /still owed/);
   await crm("save_stage", { id, status: "won" }); // it was a mistake
   [stage] = (await crm("open_record", { id: project.id })).stages;
   assert.deepEqual([stage.won_on, stage.ended_on], ["2026-04-05", undefined]);
@@ -139,11 +140,22 @@ test("changing the amount leaves the past as it was", async () => {
   assert.equal(money.fixed_income, 1000);
 });
 
+test("charging again something that ended doesn't invent the months in between", async () => {
+  const project = await won("Seasonal");
+  const { charge } = await crm("save_charge", { stage: project.stage, amount: 100, frequency: "monthly", starts_on: "2026-01-10", times: 2 });
+  await crm("record_payment", { charge: charge.id, amount: 200 });
+  const again = await crm("save_charge", { id: charge.id, amount: 150, starts_on: "2027-06-10", ends_on: null });
+  assert.equal(again.previous.ends_on, "2026-02-10");
+  const { money, stages } = await crm("open_record", { id: project.id });
+  assert.deepEqual([money.late, money.fixed_income], [0, 0]);
+  assert.equal(stages[0].charges[1].next_on, "2027-06-10");
+});
+
 test("a charge of the last day of the month keeps it when its price changes in February", async () => {
   const project = await won("Rent");
   const { charge } = await crm("save_charge", { stage: project.stage, amount: 100, frequency: "monthly", starts_on: "2026-10-31" });
   const change = await crm("save_charge", { id: charge.id, amount: 120, starts_on: "2027-02-01" });
-  assert.equal(change.charge.starts_on, "2027-02-28");
+  assert.deepEqual([change.charge.starts_on, change.charge.day_of_month], ["2027-02-28", 31]);
   await crm("save_charge", { id: change.charge.id, ends_on: "2027-04-30" });
   await crm("save_stage", { id: project.stage, status: "cancelled" });
   const [, line] = (await crm("open_record", { id: project.id })).stages[0].charges;
@@ -175,6 +187,7 @@ test("payments: partial, ahead of time, to the right charge, and voided", async 
   const first = await crm("record_payment", { project: project.id, amount: 400 });
   assert.equal(first.payment.counts_for.charge, charge.id);
   assert.equal(first.still_late, 600);
+  assert.deepEqual(first.covers, [{ on: addMonths(today, -1), amount: 400 }]);
   assert.deepEqual(first.next_charge, { on: today, missing: 1000 });
   const again = await crm("record_payment", { project: project.id, amount: 400 });
   assert.match(again.warning, /already a payment/);
@@ -255,6 +268,12 @@ test("today: what is late, what is for today and what comes next", async () => {
   const money = await crm("summary", { what: "money", business: "Agenda" });
   assert.deepEqual(Object.keys(money.totals), ["USD"]);
   assert.equal(money.totals.USD.late, 100);
+  assert.deepEqual(money.month_by_project.map((row) => row.project), money.totals.USD.month ? ["Clock"] : []);
+  const advance = await crm("save_business", { name: "Only advance", currency: "MXN", timezone: ZONE });
+  const { project: lead } = await crm("save_record", { project: { name: "Paid first", business: advance.id } });
+  await crm("record_payment", { project: lead.id, amount: 5 });
+  await assert.rejects(crm("save_business", { id: advance.id, currency: "USD" }), /already has amounts/);
+  await crm("archive", { ids: [advance.id], confirmed: true });
   const all = await crm("summary", { what: "money" });
   assert.deepEqual(Object.keys(all.totals).sort(), ["MXN", "USD"]);
 });

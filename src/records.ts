@@ -74,7 +74,9 @@ export async function saveRecord(access: Access, input: { client?: ClientInput; 
     return {
       saved: false,
       possible_duplicates: client.duplicates,
-      next: "Nothing was saved. Ask the user if it is one of these. If so, send its id. If it is someone else, send allow_duplicate.",
+      next: input.client!.id
+        ? "Nothing was saved. Someone else already has that phone or email. Tell the user who. If both share it, send allow_duplicate."
+        : "Nothing was saved. Ask the user if it is one of these. If so, send its id. If it is someone else, send allow_duplicate.",
     };
   }
   if (client) result.client = client;

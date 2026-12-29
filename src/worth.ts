@@ -35,12 +35,9 @@ export function unpaid(project: Project, day: string): Due[] {
 }
 
 // What is expected from a stage nobody quoted: a year of its charges.
-function quoted(stage: Stage, day: string) {
+function quoted(stage: Stage) {
   if (stage.amount !== null) return stage.amount;
-  return stage.charges.reduce((sum, charge) => {
-    const start = charge.starts_on > day ? charge.starts_on : day;
-    return sum + total(duesBetween(charge, charge.starts_on, yearFrom(start)));
-  }, 0);
+  return stage.charges.reduce((sum, charge) => sum + total(duesBetween(charge, charge.starts_on, yearFrom(charge.starts_on))), 0);
 }
 
 // The last day of the twelve months that start on a day.
@@ -54,7 +51,7 @@ export function moneyOf(project: Project, day: string, month = day.slice(0, 7)):
   return {
     fixed: wonLines(project).filter((charge) => isRecurring(charge) && isCurrent(charge, day)).reduce((sum, charge) => sum + perMonth(charge), 0),
     month: chargedLines(project).reduce((sum, charge) => sum + total(duesBetween(charge, from, to)), 0),
-    potential: project.stages.filter((stage) => OPEN.includes(stage.status)).reduce((sum, stage) => sum + quoted(stage, day), 0),
+    potential: project.stages.filter((stage) => OPEN.includes(stage.status)).reduce((sum, stage) => sum + quoted(stage), 0),
     late: total(dues),
     dues,
   };
@@ -93,8 +90,9 @@ export function plantOf(project: Project, day: string): Plant {
   if (!is("won")) {
     if (open) return { ...plant, place: "pot" };
     if (!is("cancelled")) return { ...plant, place: "gone" }; // lost, it was never yours
-    const since = project.stages.map((stage) => stage.ended_on ?? "").sort().at(-1)!;
-    const lines = project.stages.filter((stage) => stage.status === "cancelled").flatMap((stage) => stage.charges);
+    const cancelled = project.stages.filter((stage) => stage.status === "cancelled");
+    const since = cancelled.map((stage) => stage.ended_on!).sort().at(-1)!;
+    const lines = cancelled.flatMap((stage) => stage.charges);
     const worth = lines.reduce((sum, charge) => sum + total(duesBetween(charge, since, yearFrom(since))), 0);
     const place = day > addDays(since, 30) ? "gone" : "bed";
     return { ...plant, place, kind: lines.some(isRecurring) ? "tree" : "bush", size: size(worth), season: "dry", since };
@@ -125,10 +123,10 @@ export const lateTodos = (project: Project, day: string) => project.todos.filter
 const needsAttention = (project: Project, day: string) => lateTodos(project, day).length > 0 || unpaid(project, day).length > 0;
 
 // "Today" for each business, worked out once per time zone.
-export function clock() {
+export function clock(at = new Date()) {
   const days = new Map<string, string>();
   return (business: Business) => {
-    if (!days.has(business.timezone)) days.set(business.timezone, today(business.timezone));
+    if (!days.has(business.timezone)) days.set(business.timezone, today(business.timezone, at));
     return days.get(business.timezone)!;
   };
 }

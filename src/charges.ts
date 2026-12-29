@@ -77,14 +77,16 @@ export async function saveCharge(access: Access, input: ChargeInput) {
   const fresh: Charge = { ...changed, id: newId("chg"), starts_on, ends_on: current.ends_on, day: sameDay, paid: 0 };
   fresh.ends_on = fresh.frequency === "once" ? null : endOf(fresh, input);
   checkEnd(fresh);
+  // If the old one had already ended, it stays that way.
+  const ends_on = current.ends_on && current.ends_on < starts_on ? current.ends_on : addDays(starts_on, -1);
   const { paid: _, ...row } = fresh;
   delete (row as Record<string, unknown>).archived_at;
   await save(
     access,
-    [update("charges", current.id, { ends_on: addDays(starts_on, -1) }), insert("charges", { ...row, created_at: now() })],
+    [update("charges", current.id, { ends_on }), insert("charges", { ...row, created_at: now() })],
     [log(`from ${starts_on} it is charged ${say(fresh.amount)} ${FREQUENCY_WORDS[fresh.frequency]}. It was ${say(current.amount)}`)],
   );
-  return { saved: true, charge: showCharge(fresh, day), previous: { id: current.id, ends_on: addDays(starts_on, -1), note: "What was charged before stays the same." } };
+  return { saved: true, charge: showCharge(fresh, day), previous: { id: current.id, ends_on, note: "What was charged before stays the same." } };
 }
 
 function endOf(charge: Pick<Charge, "amount" | "frequency" | "starts_on" | "ends_on">, input: ChargeInput) {
@@ -104,6 +106,8 @@ export function showCharge(charge: Omit<Charge, "paid"> & { paid?: number }, day
     frequency: charge.frequency,
     ...(charge.installments && { installments: true }),
     starts_on: charge.starts_on,
+    // In short months it goes to the last day.
+    ...(charge.day && charge.day !== Number(charge.starts_on.slice(8)) && { day_of_month: charge.day }),
     ends_on: charge.ends_on,
     next_on: nextDue(charge, day)?.on ?? null,
     paid: fromCents(charge.paid ?? 0),
@@ -141,13 +145,21 @@ export async function recordPayment(access: Access, input: PaymentInput) {
 
   const after = await loadProject(access, project.id);
   const late = unpaid(after, day);
-  const next = unpaid(after, addMonths(day, 4)).find((due) => due.on >= day);
+  const soon = addMonths(day, 4);
+  const pending = unpaid(after, soon);
+  const next = pending.find((due) => due.on >= day);
+  // Which dates this money went to.
+  const covered = new Map<string, number>();
+  for (const due of unpaid(project, soon)) covered.set(due.on, (covered.get(due.on) ?? 0) + due.amount);
+  for (const due of pending) covered.set(due.on, (covered.get(due.on) ?? 0) - due.amount);
+  const covers = [...covered].filter(([, cents]) => cents > 0).map(([on, cents]) => ({ on, amount: fromCents(cents) }));
   return {
     saved: true,
     payment: { id: payment.id, amount: fromCents(amount), currency, paid_on, counts_for: charge ? { charge: charge.id, ...(charge.name && { name: charge.name }) } : "the whole project, oldest debt first" },
     project: { id: project.id, name: project.name },
     still_late: fromCents(total(late)),
-next_charge: next ? { on: next.on, missing: fromCents(next.amount) } : null,
+    ...(covers.length && { covers }),
+    next_charge: next ? { on: next.on, missing: fromCents(next.amount) } : null,
     ...(same && { warning: `There was already a payment of the same amount on the same day, ${same}. If it is the same one, void this one.` }),
     ...(!lines.length && hasOpenStage(project) && { note: "Nothing is won in this project yet, so it counts as an advance." }),
   };

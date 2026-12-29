@@ -299,6 +299,7 @@ async function moneyReport(projects: Project[], month?: string) {
   ).bind(JSON.stringify(dates)).all<{ id: string; amount: number }>();
 
   const totals: Record<string, Record<string, number>> = {};
+  const charged: { project: string; business: string; amount: number; currency: string }[] = [];
   const rows = dates.map(({ id, day, month }) => {
     const { business, projects } = businesses.get(id)!;
     const sums = { fixed_income: 0, month: 0, paid_in_month: paid.results.find((row) => row.id === id)?.amount ?? 0, potential: 0, late: 0 };
@@ -306,6 +307,7 @@ async function moneyReport(projects: Project[], month?: string) {
       const money = moneyOf(project, day, month);
       sums.fixed_income += money.fixed;
       sums.month += money.month;
+      if (money.month) charged.push({ project: project.name, business: business.name, amount: fromCents(money.month), currency: business.currency });
       sums.potential += money.potential;
       sums.late += money.late;
     }
@@ -314,9 +316,11 @@ async function moneyReport(projects: Project[], month?: string) {
     return { business: business.name, currency: business.currency, month, ...inUnits(sums) };
   });
   return {
-    meaning: "fixed_income: recurring charges per month. month: everything that should be charged that month. paid_in_month: what was paid. potential: quoted and not won yet. late: due and not paid.",
+    meaning: "month: everything due that month, without what is late from before. paid_in_month: what was paid that month. The rest is as of today: fixed_income, recurring charges per month; potential, not won yet; late, due and not paid.",
     totals: Object.fromEntries(Object.entries(totals).map(([currency, sums]) => [currency, inUnits(sums)])),
     businesses: rows,
+    month_by_project: charged.sort((a, b) => b.amount - a.amount).slice(0, MANY),
+    ...(charged.length > MANY && { more: `Only ${MANY} projects are shown. Ask for one business.` }),
   };
 }
 

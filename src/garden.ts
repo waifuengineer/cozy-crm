@@ -1,12 +1,12 @@
 // What the garden shows. The drawing is in public/scene.js, and what each plant looks like in worth.ts.
 import { env } from "cloudflare:workers";
 import { businessIds, type Access } from "./access";
-import { total } from "./billing.ts";
+import { nextDue, total } from "./billing.ts";
 import { update } from "./changes";
 import gardenHtml from "./garden.html";
 import { now, today } from "./helpers";
 import { loadProjects, seesProject, type Project } from "./projects";
-import { clock, fromCents, lateTodos, moneyOf, OPEN, plantOf, unpaid } from "./worth.ts";
+import { chargedLines, clock, fromCents, lateTodos, moneyOf, OPEN, plantOf, unpaid } from "./worth.ts";
 
 // The same page for the web and for the chat, where everything has to come with the whole address.
 export const gardenPage = (place: "web" | "chat", origin: string, lang = "en") =>
@@ -36,6 +36,7 @@ export async function gardenState(access: Access) {
     const plant = plantOf(project, day);
     if (plant.place === "gone") continue;
     const late = plant.place === "finished" ? [] : lateThings(project, day, money.dues);
+    const lines = chargedLines(project);
     const steps = project.stages.map((stage) => OPEN.indexOf(stage.status) + 1);
     plants.push({
       id: project.id,
@@ -44,6 +45,8 @@ export async function gardenState(access: Access) {
       clients: project.clients.map((client) => client.name),
       place: plant.place,
       look: { kind: plant.kind, size: plant.size, season: plant.season, late: late.length > 0, step: Math.max(...steps, 0) },
+      has_charges: project.stages.some((stage) => stage.charges.length > 0),
+      next_charge: lines.map((line) => nextDue(line, day)?.on).filter((on) => on !== undefined).sort()[0] ?? null,
       last_charge: plant.last_charge,
       since: plant.since,
       fixed: fromCents(money.fixed),
@@ -88,6 +91,7 @@ async function awayEvents(access: Access) {
   const events: { kind: string; project: string; name: string; clients: string[]; amount?: number; currency?: string }[] = [];
   const add = (kind: string, project: Project, more = {}) => events.push({ kind, project: project.id, name: project.name, clients: project.clients.map((client) => client.name), ...more });
   const dayOf = clock();
+  const dayBefore = clock(new Date(since));
   for (const project of projects) {
     // Only the last thing that happened to its stages, and only if it is still so.
     const actions = log.results.filter((row) => row.project_id === project.id).map((row) => SHOWN[row.action as keyof typeof SHOWN]);
@@ -98,7 +102,7 @@ async function awayEvents(access: Access) {
     if (paid) add("payment", project, { amount: fromCents(paid.amount), currency: project.business.currency });
 
     const day = dayOf(project.business);
-    const before = today(project.business.timezone, new Date(since));
+    const before = dayBefore(project.business);
     if (day === before || project.created_at > since) continue;
     const [was, current] = [plantOf(project, before), plantOf(project, day)];
     if (current.place === "finished" && was.place !== "finished") add("finished", project);

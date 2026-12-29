@@ -265,7 +265,8 @@ function describe(project) {
   } else {
     if (project.fixed) facts.push(`${price(project.fixed, currency)} ${words.aMonth}`);
     if (project.month && project.month !== project.fixed) facts.push(`${price(project.month, currency)} ${words.thisMonth}`);
-    if (look.season === "green" && !project.last_charge && !project.fixed && !project.month) facts.push(words.noCharges);
+    if (look.season === "green" && !project.has_charges) facts.push(words.noCharges);
+    if (project.next_charge) facts.push(words.nextCharge(dayName(project.next_charge)));
     if (look.season === "autumn" || (look.season === "green" && project.last_charge)) facts.push(words.lastCharge(dayName(project.last_charge)));
     if (look.season === "winter") facts.push(words.winter(dayName(project.since)));
     if (look.season === "dry") facts.push(words.cancelled(dayName(project.since)));

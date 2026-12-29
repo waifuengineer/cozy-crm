@@ -66,6 +66,9 @@ test("shows the pots, the plants and the money", async () => {
   assert.equal(look("Quote"), "pot bush green 4 ");
   assert.equal(look("Care"), "bed tree green 0 ");
   assert.equal(look("Table"), "bed bush winter 0 9");
+  const later = await add("Later", "won", { amount: 3000, frequency: "monthly", starts_on: addMonths(today, 3) });
+  const plant = (await garden()).projects.find((project) => project.id === later.id);
+  assert.deepEqual([plant.has_charges, plant.next_charge, plant.fixed], [true, addMonths(today, 3), 0]);
   assert.deepEqual([state.businesses[0].fixed, state.businesses[0].potential], [3000, 1000]);
   assert.equal(state.today, today);
 });

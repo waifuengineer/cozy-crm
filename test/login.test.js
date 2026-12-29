@@ -147,11 +147,12 @@ test("only those who see everything invite, remove and create businesses", async
 
 test("gives a business to someone who has an account, with no code", async () => {
   const ana = await connectAs(server, ANA);
-  const added = await admin("invite", { name: "ana", businesses: ["Solar"] });
+  const added = await admin("invite", { name: "ana", businesses: ["Solar", "SOLAR"] });
   assert.equal(added.code, undefined);
   // It works in the session that was already open.
   assert.equal((await ana("summary", { what: "businesses" })).businesses.length, 2);
-  const taken = await admin("remove_user", { user: "Ana", businesses: ["Solar"] });
+  // Naming a business twice isn't losing two of them.
+  const taken = await admin("remove_user", { user: "Ana", businesses: ["Solar", "solar"] });
   assert.equal(taken.removed_from, "Solar");
   assert.equal((await ana("summary", { what: "businesses" })).businesses.length, 1);
 });
@@ -199,6 +200,17 @@ test("codes expire, and can be cancelled", async () => {
   const [pending] = (await admin("summary", { what: "businesses" })).pending_invitations;
   assert.equal((await admin("remove_user", { user: pending.id })).cancelled_invitation, "Gone");
   assert.equal((await post(server.url, await filled(server, { username: "gone", password: "a-long-enough-one", code: gone.code }))).status, 400);
+});
+
+test("two people with the same name can be told apart by their username", async () => {
+  for (const username of ["luz", "luz2"]) {
+    const { code } = await admin("invite", { name: "Luz", businesses: ["Solar"], new_person: true });
+    assert.equal((await post(server.url, await filled(server, { username, password: "a-long-enough-one", code }))).status, 303);
+  }
+  await assert.rejects(admin("remove_user", { user: "Lúz" }), /Use the username: luz, luz2/);
+  assert.ok((await admin("invite", { name: "luz", new_password: true })).code);
+  assert.equal((await admin("remove_user", { user: "luz" })).name, "Luz");
+  assert.equal((await admin("remove_user", { user: "luz2" })).name, "Luz");
 });
 
 test("limits what strangers can store", async () => {

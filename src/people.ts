@@ -60,8 +60,10 @@ export async function saveBusiness(access: Access, input: BusinessInput) {
 
   if (input.currency && input.currency !== current.currency) {
     const used = await env.DB.prepare(
-      `SELECT 1 FROM projects p JOIN stages s ON s.project_id = p.id WHERE p.business_id = ?1
-         AND (s.amount IS NOT NULL OR EXISTS (SELECT 1 FROM charges c WHERE c.stage_id = s.id)) LIMIT 1`,
+      `SELECT 1 FROM projects p WHERE p.business_id = ?1 AND (
+         EXISTS (SELECT 1 FROM payments y WHERE y.project_id = p.id)
+         OR EXISTS (SELECT 1 FROM stages s WHERE s.project_id = p.id AND (s.amount IS NOT NULL OR EXISTS (SELECT 1 FROM charges c WHERE c.stage_id = s.id)))
+       ) LIMIT 1`,
     ).bind(current.id).first();
     if (used) throw new Error(`${current.name} already has amounts in ${current.currency}. Changing the currency would change what they mean.`);
   }
@@ -95,18 +97,22 @@ async function listPeople() {
   return results.map((person) => ({ ...person, businesses: JSON.parse(person.businesses) as string[] }));
 }
 
-const called = (text: string) => (person: { id: string; username: string; name: string }) =>
-  person.id === text || person.username === text.trim().toLowerCase() || plain(person.name) === plain(text);
-
-function pick<T extends { username: string }>(people: T[], text: string) {
-  if (people.length > 1) throw new Error(`Several people are called ${text}. Use the username: ${people.map((person) => person.username).join(", ")}.`);
-  return people[0] as T | undefined;
+// By username first, because it is unique. Two people can have the same name.
+function pick<T extends { username: string; name: string }>(people: T[], text: string) {
+  const exact = people.find((person) => person.username === text.trim().toLowerCase());
+  if (exact) return exact;
+  const found = people.filter((person) => plain(person.name) === plain(text));
+  if (found.length > 1) throw new Error(`Several people are called ${text}. Use the username: ${found.map((person) => person.username).join(", ")}.`);
+  return found[0] as T | undefined;
 }
+
+// Each one only once, even if it was named twice.
+const findBusinesses = (access: Access, texts: string[] = []) => [...new Set(texts.map((text) => findBusiness(access, text)))];
 
 // Someone who can be in charge of a project of this business.
 export async function findAssignee(business: Business, text: string) {
   const people = (await listPeople()).filter((person) => person.sees_all || person.businesses.includes(business.id));
-  const person = pick(people.filter(called(text)), text);
+  const person = pick(people, text);
   if (!person) throw new Error(`Nobody called ${text} sees ${business.name}. These people do: ${people.map((other) => other.name).join(", ")}.`);
   return person;
 }
@@ -147,8 +153,8 @@ export type InviteInput = { name: string; businesses?: string[]; sees_all?: bool
 
 export async function invite(access: Access, input: InviteInput, origin: string) {
   onlyForThoseWhoSeeAll(access, "invite people");
-  const businesses = (input.businesses ?? []).map((text) => findBusiness(access, text));
-  const person = input.new_person ? undefined : pick((await listPeople()).filter(called(input.name)), input.name);
+  const businesses = findBusinesses(access, input.businesses);
+  const person = input.new_person ? undefined : pick(await listPeople(), input.name);
 
   if (input.new_password) {
     if (!person) throw new Error(`Nobody is called ${input.name}.`);
@@ -177,6 +183,7 @@ export async function invite(access: Access, input: InviteInput, origin: string)
     );
     return {
       added: true, username: person.username, name: person.name, now_also_sees: what,
+      folders: folders(input.sees_all ? access.businesses : missing, "Share this folder with them."),
       note: `${person.name} already had an account, so there is no code. If this is someone else with the same name, take it back with remove_user and send new_person.`,
     };
   }
@@ -187,18 +194,18 @@ export async function invite(access: Access, input: InviteInput, origin: string)
   return {
     id, code, expires_at, name: input.name, will_see: what,
     how: `${input.name} opens ${origin} for the garden, or connects ${origin}/mcp to their AI, chooses "I have an invitation" and types the code. It works once.`,
-    folders: businesses.filter((business) => business.folder_url).map((business) => ({ business: business.name, folder_url: business.folder_url })),
+    folders: folders(input.sees_all ? access.businesses : businesses, "Share this folder with them."),
   };
 }
 
 export async function removeUser(access: Access, input: { user: string; businesses?: string[] }) {
   onlyForThoseWhoSeeAll(access, "remove people");
-  const person = pick((await listPeople()).filter(called(input.user)), input.user);
+  const person = pick(await listPeople(), input.user);
   if (!person) return cancelInvitation(access, input.user);
   if (person.is_owner) throw new Error("The owner can't be removed, so that nobody is left out of their own CRM.");
   if (person.id === access.user.id) throw new Error("You can't remove yourself. Ask someone else who sees everything.");
 
-  const businesses = (input.businesses ?? []).map((text) => findBusiness(access, text));
+  const businesses = findBusinesses(access, input.businesses);
   if (businesses.length && person.sees_all) {
     throw new Error(`${person.name} sees everything, so there is no single business to take away. Remove them from the whole CRM and invite them again to the right ones.`);
   }
@@ -244,5 +251,5 @@ async function cancelInvitation(access: Access, text: string) {
   return { cancelled_invitation: name, note: "The code doesn't work anymore. They never had an account." };
 }
 
-const folders = (businesses: Business[]) =>
-  businesses.filter((business) => business.folder_url).map((business) => ({ business: business.name, folder_url: business.folder_url, note: "Take them out of this shared folder too." }));
+const folders = (businesses: Business[], note = "Take them out of this shared folder too.") =>
+  businesses.filter((business) => business.folder_url).map((business) => ({ business: business.name, folder_url: business.folder_url, note }));

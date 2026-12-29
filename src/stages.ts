@@ -46,6 +46,7 @@ export function prepareStage(project: Pick<Project, "id" | "name" | "business" |
   const moves = status !== current?.status;
   if (moves || (input.on && !OPEN.includes(status))) {
     if (status === "lost" && current?.status === "won") throw new Error("This stage was already won. If the client left, use cancelled.");
+    if (status === "lost" && current?.status === "cancelled") throw new Error("This stage was won and cancelled, so what was due is still owed. It can't be lost.");
     if (status === "cancelled" && current?.status !== "won" && moves) throw new Error("Only a won stage can be cancelled. One that wasn't won yet is lost.");
     if (status === "lost" && !input.reason && moves) throw new Error("Ask the user why it was lost, and send it in reason. If they don't know, send that.");
     row.status = status;

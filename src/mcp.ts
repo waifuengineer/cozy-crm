@@ -306,7 +306,7 @@ A note with a project is seen only by the people of its business. A note with on
       inputSchema: z.object({
         name: line(60).describe("The person's name, or the username of someone who has an account."),
         businesses: z.array(z.string()).max(50).optional().describe("Names or ids of the businesses they will see."),
-        sees_all: z.boolean().optional().describe("True to see every business, also the future ones, and to invite people. Only if the user says so."),
+        sees_all: z.boolean().optional().describe("For an admin: sees every business, also the future ones, and can invite people. Only if the user says so."),
         new_person: z.boolean().optional().describe("True when it is someone else with the same name as a person who has an account."),
         new_password: z.boolean().optional().describe("True for a new password for someone who has an account."),
       }),

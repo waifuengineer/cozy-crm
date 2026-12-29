@@ -38,6 +38,9 @@ test("fixed income is only what repeats, taken to a month", () => {
 test("without a quote, the potential is a year of its charges", () => {
   assert.equal(moneyOf(project([stage("negotiation", [charge(1000, "monthly", "2026-07-01")])]), TODAY).potential, 12 * 1000 * 100);
   assert.equal(moneyOf(project([stage("lead")]), TODAY).potential, 0);
+  // And it doesn't grow while nobody closes it.
+  const waiting = project([stage("negotiation", [charge(1000, "monthly", "2026-01-01")])]);
+  assert.deepEqual(["2026-01-01", "2026-09-01", "2028-01-01"].map((day) => moneyOf(waiting, day).potential), [1200000, 1200000, 1200000]);
 });
 
 test("late starts the day after it was due, and payments cover the oldest first", () => {
@@ -104,4 +107,7 @@ test("cancelled is a dry trunk for 30 days", () => {
   const over = project([stage("cancelled", [paidUp(charge(3000, "monthly", "2026-01-10"))], { won_on: "2026-01-10", ended_on: "2026-05-20" })]);
   assert.equal(look(over, "2026-06-19"), "bed tree 2 dry");
   assert.match(look(over, "2026-06-20"), /^gone/);
+  // Losing another stage later doesn't bring it back.
+  over.stages.push(stage("lost", [], { ended_on: "2026-06-25" }));
+  assert.match(look(over, "2026-06-26"), /^gone/);
 });

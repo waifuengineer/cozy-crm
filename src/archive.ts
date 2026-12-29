@@ -62,7 +62,7 @@ async function findTarget(access: Access, id: string, restore: boolean): Promise
     const projects = restore ? [] : await projectsOf(access, id);
     return {
       ...base, label: client.name, client: id,
-      ...(projects.length && { note: `${client.name} is still in ${projects.map((project) => project.name).join(", ")}. Archiving a client leaves the projects as they are.` }),
+      ...(projects.length && { note: `${client.name} is still in ${projects.map((project) => project.name).join(", ")}. Archiving a client leaves the projects as they are, so ask the user what to do with them.` }),
     };
   }
 
