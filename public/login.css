@@ -1,0 +1,19 @@
+@font-face { font-family: "Pixelify Sans"; src: url("/fonts/pixelify-sans.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+:root { color-scheme: light dark; --line: light-dark(#d9caa8, #45584d); --soft: light-dark(#6a5b4d, #a9c7a0); --ink: light-dark(#2a1a1e, #f6efdc); }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, sans-serif;
+  background: light-dark(#f6efdc, #14271f); color: var(--ink); }
+main { width: min(24rem, calc(100vw - 3rem)); padding: 2rem 0; }
+h1 { font: 600 1.6rem/1.25 "Pixelify Sans", system-ui, sans-serif; margin: 0 0 .75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.1rem; margin: 1.5rem 0 .35rem; }
+p { margin: 0 0 1rem; }
+.soft { color: var(--soft); }
+label { display: block; font-weight: 600; margin: 1.25rem 0 .35rem; }
+input, button { width: 100%; font: inherit; padding: .7rem .8rem; border-radius: .5rem; }
+input { border: 1px solid var(--line); background: light-dark(#fffaf0, #1f3a2e); color: inherit; }
+button { margin-top: 1rem; border: 0; background: #ffd36b; color: #2a1a1e; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .6; }
+button.link { margin-top: .25rem; background: none; color: inherit; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #3d7a4f; outline-offset: 2px; }
+.error { margin: .75rem 0 0; color: light-dark(#a3261d, #ff9a90); font-weight: 600; }
+[hidden] { display: none; }

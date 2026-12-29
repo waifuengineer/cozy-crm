@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cozy-crm",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Needed to fetch the documents OAuth clients identify themselves with.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  // Cloudflare serves these files by itself. They don't count as requests to the Worker.
+  "assets": { "directory": "public" },
+  // No ids here: Cloudflare creates both the first time you deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "cozy-crm" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "rules": [
+    { "type": "Text", "globs": ["**/*.html", "**/*.md"], "fallthrough": true },
+    { "type": "Data", "globs": ["**/app-with-deps.js"] }
+  ]
+}
