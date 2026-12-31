@@ -1,7 +1,8 @@
 // The garden page. The same code runs on the web page and inside the chat, as an MCP App.
 // What changes is where the data comes from: see "Data" at the end.
 import { choresOf, FRAME, gnomes, lookBefore } from "./gnomes.js";
-import { BED, drawGarden, drawGreenhouse, GREENHOUSE, HARVEST } from "./scene.js";
+import { openClients } from "./clients.js";
+import { BED, drawGarden, drawGreenhouse, GREENHOUSE, HARVEST, MACHINE, MOST_SEEDS, TABLE } from "./scene.js";
 import { wordsIn } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,7 @@ let business = ""; // the one chosen in the filter. Empty: all of them
 let inside = false; // looking at the greenhouse from inside
 let scene; // the picture on the screen, and where everything is in it
 let crew; // the gnomes
-let acting = null; // while the gnomes show what happened: { id, look, finished }, how things were before it
+let acting = null; // while the gnomes show what happened: { id, look, finished, machine }, how things were before it
 let scale = 2;
 let chosen = null; // the project with its card open
 
@@ -101,10 +102,17 @@ function draw() {
   resize();
 }
 
+// The clients with nothing planted now, as far as this person can see.
+function seeds() {
+  const planted = state.projects.filter(({ place, look }) => place !== "finished" && look.season !== "dry").flatMap((project) => project.client_ids);
+  return Math.min(MOST_SEEDS, Math.max(0, state.clients - new Set(planted).size));
+}
+
 function drawPlants() {
   const plants = (place) => shown(place).map(({ id, look }) => ({ id, look: acting?.id === id ? acting.look : look }));
   const finished = shown("finished").length - (acting?.finished ?? 0);
-  scene = inside ? drawGreenhouse(plants("pot")) : drawGarden({ beds: plants("bed"), pots: shown("pot").length, finished });
+  const machine = acting?.machine ?? { seeds: seeds() };
+  scene = inside ? drawGreenhouse(plants("pot"), machine) : drawGarden({ beds: plants("bed"), pots: shown("pot").length, finished, machine });
   for (const id of ["picture", "gnomes"]) Object.assign($(id), { width: scene.width, height: scene.height });
   $("picture").getContext("2d").putImageData(new ImageData(scene.pixels, scene.width), 0, 0);
 }
@@ -134,12 +142,27 @@ function actOut(event) {
     acting = now;
     drawPlants();
   };
-  if (project) change({ id: project.id, look: lookBefore(event, project), finished: event.kind === "finished" ? 1 : 0 });
+  // How many seeds the machine had before, and how many after.
+  const isRefill = event.kind === "contacts";
+  const after = isRefill ? Math.min(MOST_SEEDS, Math.max(seeds(), event.count)) : seeds();
+  const before = isRefill ? Math.max(0, after - event.count) : buysSeed(event) ? Math.min(MOST_SEEDS, after + 1) : after;
+  change({ ...(project && { id: project.id, look: lookBefore(event, project), finished: event.kind === "finished" ? 1 : 0 }), machine: { seeds: before } });
   const mine = crew.tell(event, project?.look, {
-    show: (look) => mine === crew.telling && change({ id: project.id, look }),
+    show: (look) => {
+      if (mine !== crew.telling) return;
+      change({ ...acting, look });
+      if (buysSeed(event)) watch(scene.places.find((place) => place.id === project.id).plant); // it comes from the machine
+    },
     harvest: () => mine === crew.telling && change(null),
+    machine: ({ open, full }) => mine === crew.telling && change({ ...acting, machine: { open, seeds: Math.round(before + (after - before) * full) } }),
   });
 }
+
+// What becomes a lead buys the seed that was in the machine.
+const buysSeed = (event) => event.kind === "new" && event.clients.length > 0;
+
+// Puts a point of the picture in the middle of what the box at the bottom leaves free.
+const watch = ([x, y]) => center(x, y + $("away").offsetHeight / 2 / scale, true);
 
 // Everything as it is now, also if a gnome was in the middle of something.
 function stopActing() {
@@ -169,6 +192,9 @@ function labels(projects, pots) {
     if (!project.look.late) continue;
     all.push(at(make("i", { className: "alert", text: "!" }), [scene.places[i].plant[0], scene.places[i].top]));
   }
+  const shop = at(make("button", { className: "pill", onclick: showClients }, make("span", { text: `${words.clients} ` }), make("b", { text: state.clients })), scene.machine);
+  shop.id = "shop";
+  all.push(shop);
   if (!inside) {
     for (const spot of scene.free) all.push(at(make("span", { className: "free", text: words.free }), spot));
     const late = pots.filter((pot) => pot.look.late).length;
@@ -257,13 +283,14 @@ $("picture").addEventListener("click", (event) => {
   const owner = ownerAt(event);
   if (owner === GREENHOUSE) return enter(true);
   if (owner === HARVEST) return showHarvest();
+  if (owner === MACHINE) return showClients();
   const place = placeOf(owner);
   if (place) choose(place.id);
   else close();
 });
 $("picture").addEventListener("pointermove", (event) => {
   const owner = scene && ownerAt(event);
-  $("picture").classList.toggle("over", Boolean(owner === GREENHOUSE || owner === HARVEST || (owner && placeOf(owner))));
+  $("picture").classList.toggle("over", Boolean([GREENHOUSE, HARVEST, MACHINE].includes(owner) || (owner && placeOf(owner))));
 });
 
 // ---------- The card of a plant ----------
@@ -345,6 +372,28 @@ function showHarvest() {
   );
 }
 
+// ---------- The clients, in the seed machine ----------
+
+let ask; // asks the server for all the clients, or for one of them
+let openLink; // inside the chat, the chat app opens the links
+
+function showClients() {
+  close();
+  openClients($("clients"), {
+    state, words, language, make, money, dayName, ask, openLink,
+    closed: () => $("shop")?.focus({ preventScroll: true }),
+    goTo(id) {
+      const project = state.projects.find((other) => other.id === id);
+      if (business && project.business !== business) {
+        business = "";
+        showFilter();
+        enter(inside);
+      }
+      choose(id);
+    },
+  });
+}
+
 // ---------- The lists on the side, or the sheet on a phone ----------
 
 function thumbnail(project) {
@@ -400,6 +449,7 @@ $("handle").onclick = () => {
 const TOO_MANY = 8;
 
 function eventText(event) {
+  if (event.kind === "contacts") return words.events.contacts(event.clients.join(", "), event.count);
   const name = event.clients.length ? `${event.name} (${event.clients[0]})` : event.name;
   return words.events[event.kind](name, event.amount && price(event.amount, event.currency));
 }
@@ -433,9 +483,10 @@ function showAway({ events }) {
     ].filter(Boolean));
     actOut(event);
     // Where it happens goes in the middle of what the box leaves free. The box already says it, so there is no card.
-    const spot = scene.places.find((other) => other.id === event.project)?.plant ?? (event.kind === "finished" ? scene.harvest : inGreenhouse && scene.at(...scene.land.door.spot));
-    if (spot) center(spot[0], spot[1] + box.offsetHeight / 2 / scale, true);
-    $("labels").querySelector(`[data-id="${CSS.escape(event.project)}"]`)?.classList.add("chosen");
+    const atMachine = event.kind === "contacts" || (buysSeed(event) && !still);
+    const spot = atMachine ? scene.machine : (scene.places.find((other) => other.id === event.project)?.plant ?? (event.kind === "finished" ? scene.harvest : inGreenhouse && scene.at(...scene.land.door.spot)));
+    if (spot) watch(spot);
+    $("labels").querySelector(`[data-id="${CSS.escape(event.project ?? "")}"]`)?.classList.add("chosen");
   };
   // Many things are told all at once, in a list.
   const summary = () => show([make("ul", {}, ...events.map((event) => make("li", { text: eventText(event) })))], [make("button", { className: "main", text: words.done, onclick: end })]);
@@ -494,6 +545,11 @@ async function openOnWeb() {
   }
   if (!response.ok) throw new Error(`Error ${response.status}`);
   const data = await response.json();
+  ask = async (id) => {
+    const answer = await fetch(`/clients.json${id ? `?id=${encodeURIComponent(id)}` : ""}`, { headers: { accept: "application/json" } });
+    if (!answer.ok) throw new Error(`Error ${answer.status}`);
+    return answer.json();
+  };
   const sizes = Object.fromEntries(data.projects.filter(({ place }) => place !== "finished").map(({ id, place, look }) => [id, `${place} ${place === "pot" ? look.step : look.size}`]));
   seen = () => void fetch("/seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ at: data.at, sizes }) }).catch(() => {});
   show(data);
@@ -524,10 +580,15 @@ async function openInChat() {
   $("expand").onclick = () => app.requestDisplayMode({ mode: "fullscreen" });
   await app.connect();
   applyHost();
-  const result = await app.callServerTool({ name: "garden_data", arguments: {} });
-  const text = result.content?.find((part) => part.type === "text")?.text ?? "";
-  if (result.isError) throw new Error(text);
-  show(JSON.parse(text));
+  const call = async (name, args = {}) => {
+    const result = await app.callServerTool({ name, arguments: args });
+    const text = result.content?.find((part) => part.type === "text")?.text ?? "";
+    if (result.isError) throw new Error(text);
+    return JSON.parse(text);
+  };
+  ask = (id) => call("garden_clients", id ? { id } : {});
+  openLink = (url) => void app.openLink({ url }).catch(console.error);
+  show(await call("garden_data"));
 }
 
 function speak(code) {
@@ -554,7 +615,8 @@ speak(inChat || own.startsWith(language) ? own : language);
 clouds();
 if (!still) requestAnimationFrame(animate);
 new ResizeObserver(resize).observe($("scroll"));
-addEventListener("keydown", (event) => event.key === "Escape" && (chosen || !$("card").hidden ? close() : inside && enter(false)));
+addEventListener("keydown", (event) => event.key === "Escape" && (!$("clients").hidden ? $("clients").close() : chosen || !$("card").hidden ? close() : inside && enter(false)));
 document.documentElement.style.setProperty("--bed-wide", BED.wide);
 document.documentElement.style.setProperty("--bed-high", BED.high);
+document.documentElement.style.setProperty("--table-wide", TABLE.label);
 open();

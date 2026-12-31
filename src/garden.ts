@@ -24,12 +24,18 @@ function lateThings(project: Project, day: string, dues = unpaid(project, day)) 
 // How far its open stage is: 1 is a lead and 4 a negotiation.
 const stepOf = (project: Project) => Math.max(...project.stages.map((stage) => OPEN.indexOf(stage.status) + 1), 0);
 
-export const gardenState = async (access: Access) => stateOf(access, await loadProjects(access));
+const countClients = async () => (await env.DB.prepare("SELECT COUNT(*) AS count FROM clients WHERE archived_at IS NULL").first<number>("count"))!;
 
-function stateOf(access: Access, projects: Project[]) {
+export async function gardenState(access: Access) {
+  const [projects, clients] = await Promise.all([loadProjects(access), countClients()]);
+  return stateOf(access, projects, clients);
+}
+
+function stateOf(access: Access, projects: Project[], clients: number) {
   const dayOf = clock();
   const totals = new Map(access.businesses.map((business) => [business.id, { fixed: 0, month: 0, potential: 0 }]));
   const plants = [];
+  const lost = new Set<string>(); // the clients of what was lost or cancelled and isn't drawn any more
   for (const project of projects) {
     const day = dayOf(project.business);
     const money = moneyOf(project, day);
@@ -38,7 +44,10 @@ function stateOf(access: Access, projects: Project[]) {
     sums.month += money.month;
     sums.potential += money.potential;
     const plant = plantOf(project, day);
-    if (plant.place === "gone") continue;
+    if (plant.place === "gone") {
+      if (project.stages.length) for (const client of project.clients) lost.add(client.id);
+      continue;
+    }
     const late = plant.place === "finished" ? [] : lateThings(project, day, money.dues);
     const lines = chargedLines(project);
     plants.push({
@@ -46,6 +55,7 @@ function stateOf(access: Access, projects: Project[]) {
       name: project.name,
       business: project.business.id,
       clients: project.clients.map((client) => client.name),
+      client_ids: project.clients.map((client) => client.id),
       place: plant.place,
       look: { kind: plant.kind, size: plant.size, season: plant.season, late: late.length > 0, step: stepOf(project) },
       has_charges: project.stages.some((stage) => stage.charges.length > 0),
@@ -63,9 +73,11 @@ function stateOf(access: Access, projects: Project[]) {
     name: access.user.name,
     // One date for the top of the page. Each plant already went by the day of its own business.
     today: access.businesses.length ? dayOf(access.businesses[0]) : today("UTC"),
-    businesses: access.businesses.map(({ id, name, currency }) => {
+    lost_clients: [...lost],
+    clients, // how many there are. The list comes apart, when someone opens it
+    businesses: access.businesses.map(({ id, name, currency, timezone }) => {
       const { fixed, month, potential } = totals.get(id)!;
-      return { id, name, currency, fixed: fromCents(fixed), month: fromCents(month), potential: fromCents(potential) };
+      return { id, name, currency, timezone, fixed: fromCents(fixed), month: fromCents(month), potential: fromCents(potential) };
     }),
     projects: plants,
   };
@@ -82,16 +94,20 @@ const SHOWN = { project_created: "new", stage_won: "won", stage_lost: "lost", st
 async function awayEvents(access: Access, projects: Project[], plants: ReturnType<typeof stateOf>["projects"]) {
   const since = access.user.last_visit_at;
   if (!since) return [];
-  const [log, payments] = await env.DB.batch<any>([
+  const [log, payments, contacts] = await env.DB.batch<any>([
     env.DB.prepare(
       `SELECT l.project_id, l.action FROM log l WHERE l.at > ?2 AND l.action IN (SELECT value FROM json_each(?3)) AND ${seesProject("l.project_id")} ORDER BY l.id`,
     ).bind(businessIds(access), since, JSON.stringify(Object.keys(SHOWN))),
     env.DB.prepare(
       `SELECT y.project_id, SUM(y.amount) AS amount FROM payments y WHERE y.created_at > ?2 AND y.voided_at IS NULL AND ${seesProject("y.project_id")} GROUP BY y.project_id`,
     ).bind(businessIds(access), since),
+    // Clients are for everyone. They are told all at once, with the names of the first ones.
+    env.DB.prepare("SELECT name, COUNT(*) OVER () AS count FROM clients WHERE created_at > ? AND archived_at IS NULL ORDER BY created_at, id LIMIT 3").bind(since),
   ]);
 
-  const events: { kind: string; project: string; name: string; clients: string[]; amount?: number; currency?: string; from?: number }[] = [];
+  type Event = { kind: string; project: string | null; name: string; clients: string[]; amount?: number; currency?: string; from?: number; count?: number };
+  const events: Event[] = [];
+  if (contacts.results.length) events.push({ kind: "contacts", project: null, name: "", clients: contacts.results.map((client) => client.name), count: contacts.results[0].count });
   const add = (kind: string, project: Project, more = {}) => events.push({ kind, project: project.id, name: project.name, clients: project.clients.map((client) => client.name), ...more });
   const plantNow = new Map(plants.map((plant) => [plant.id, plant]));
   const sizes: Record<string, string> = JSON.parse(access.user.last_visit_sizes ?? "{}");
@@ -120,14 +136,14 @@ async function awayEvents(access: Access, projects: Project[], plants: ReturnTyp
     else if (place === "bed" && look.season !== was.season && (look.season === "autumn" || look.season === "winter")) add(look.season, project);
     if (look.late && !lateThings(project, before).length) add("late", project);
   }
-  const order = ["won", "payment", "new", "grew", "finished", "late", "autumn", "winter", "cancelled", "lost"];
+  const order = ["contacts", "won", "payment", "new", "grew", "finished", "late", "autumn", "winter", "cancelled", "lost"];
   return events.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
 export async function webGarden(access: Access) {
   const at = now();
-  const projects = await loadProjects(access);
-  const state = stateOf(access, projects);
+  const [projects, clients] = await Promise.all([loadProjects(access), countClients()]);
+  const state = stateOf(access, projects, clients);
   const events = await awayEvents(access, projects, state.projects);
   return { ...state, at, away: { since: access.user.last_visit_at, events } };
 }

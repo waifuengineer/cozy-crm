@@ -10,6 +10,7 @@ import { annotate } from "./annotations";
 import { archive } from "./archive";
 import { isDay } from "./billing.ts";
 import { recordPayment, saveCharge } from "./charges";
+import { gardenClients } from "./clients";
 import { gardenPage, gardenState } from "./garden";
 import { findBusiness, invite, removeUser, saveBusiness } from "./people";
 import { openRecord, search, summary } from "./reads";
@@ -366,6 +367,19 @@ A note with a project is seen only by the people of its business. A note with on
       _meta: { ui: { resourceUri: GARDEN_URI, visibility: ["app"] } },
     },
     async () => json(await gardenState(access)),
+  );
+
+  registerAppTool(
+    server,
+    "garden_clients",
+    {
+      title: "Garden clients",
+      description: "The clients in the seed machine of the garden, or one of them. Only for the garden itself: use search and open_record instead.",
+      inputSchema: z.object({ id: z.string().max(40).optional() }),
+      annotations: READS,
+      _meta: { ui: { resourceUri: GARDEN_URI, visibility: ["app"] } },
+    },
+    async ({ id }) => ({ content: [{ type: "text", text: await gardenClients(access, id) }] }),
   );
 
   registerAppResource(server, "Garden", GARDEN_URI, { description: "The projects drawn as a garden" }, async () => ({

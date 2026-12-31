@@ -52,6 +52,7 @@ const GROUND = 1;
 const THINGS = 2;
 export const GREENHOUSE = 3;
 export const HARVEST = 4;
+export const MACHINE = 5;
 const FIRST = 100;
 
 // ---------- Plants ----------
@@ -153,7 +154,8 @@ function pot(picture, x, y, z, { step, late }, seed) {
 // ---------- The garden ----------
 
 // "beds" are { id, look }. Returns the picture and where everything is, for the labels, the taps and the gnomes.
-export function drawGarden({ beds, pots = 0, finished = 0 }) {
+// "machine" is { seeds, open }: how many packets it shows, and if someone is refilling it.
+export function drawGarden({ beds, pots = 0, finished = 0, machine = {} }) {
   const rows = Math.max(2, Math.ceil(beds.length / ROW));
   const free = beds.length >= rows * ROW ? 2 : 0; // when it is full, there is new land next to it
   const deep = BACK + rows * STEP.y + 14;
@@ -178,7 +180,7 @@ export function drawGarden({ beds, pots = 0, finished = 0 }) {
   // Tufts, stones and little flowers, where there is only grass
   for (let i = 0; i < (WIDE * deep) / 420; i++) {
     const [x, y] = [6 + next() * (WIDE - 12), 6 + next() * (deep - 12)];
-    if (strips.some(([left, top, wide, long]) => x > left - 3 && x < left + wide + 3 && y > top - 3 && y < top + long + 3)) continue;
+    if ([...strips, [HOUSE.x + HOUSE.wide + 10, HOUSE.y + 40, 34, 30]].some(([left, top, wide, long]) => x > left - 3 && x < left + wide + 3 && y > top - 3 && y < top + long + 3)) continue;
     const kind = next();
     if (kind < 0.7) for (let k = 0; k < 3; k++) picture.dot(x + k, y - k, 1 + (k % 2) * 2, hex("#4f8a3a"));
     else if (kind < 0.92) {
@@ -219,6 +221,7 @@ export function drawGarden({ beds, pots = 0, finished = 0 }) {
   picture.draw(HARVEST);
   const harvest = harvestCorner(picture, finished);
   greenhouse(picture, pots);
+  const shop = seedMachine(picture, HOUSE.x + HOUSE.wide + 14, HOUSE.y + HOUSE.deep - SHOP.deep, machine);
   // What belongs to a bed is also the bed, so tapping the wood works too.
   picture.finish();
   return {
@@ -227,6 +230,7 @@ export function drawGarden({ beds, pots = 0, finished = 0 }) {
     free: spots.map(([x, y]) => picture.at(x + BED.wide / 2, y + BED.deep / 2)),
     greenhouse: picture.at(HOUSE.x + HOUSE.wide / 2, HOUSE.y + HOUSE.deep / 2, HOUSE.wall + HOUSE.roof),
     harvest,
+    machine: shop.label,
     land: {
       lanes: [BACK, ...Array.from({ length: rows }, (_, row) => laneOf(row))],
       cross: across + 8,
@@ -234,6 +238,7 @@ export function drawGarden({ beds, pots = 0, finished = 0 }) {
       to: WIDE - 14,
       door: { spot: [HOUSE.x + 55, HOUSE.y + HOUSE.deep + 5, 0], lane: BACK },
       harvest: { spot: [WIDE - 84, 62, 0], lane: BACK },
+      machine: { spot: shop.spot, lane: BACK },
     },
   };
 }
@@ -311,6 +316,45 @@ function sign(picture, x, y) {
   return picture.at(x + 8, y + 4, 17);
 }
 
+// ---------- The seed machine ----------
+
+const SHOP = { wide: 21, deep: 13, high: 33 };
+const PACKETS = ["#ee7fa4", "#6cb743", "#ffc94d", "#8fc7f2", "#ff9f55", "#c79be8"].map(hex);
+export const MOST_SEEDS = 12; // the packets that fit behind the glass
+
+// Every client that isn't planted yet is a packet of seeds. It looks to the front, towards Y.
+function seedMachine(picture, x, y, { seeds = 0, open = false }) {
+  const front = y + SHOP.deep;
+  // A flat piece on the front: from one side to the other, and from the floor up.
+  const piece = (left, right, low, high, color, out = 0.3) =>
+    picture.shape([[x + left, front, high], [x + right, front, high], [x + right, front, low], [x + left, front, low]], flat(color), 1, out);
+  const yellow = hex("#f0b53a");
+  picture.draw(MACHINE);
+  picture.box(x, y, 0, SHOP.wide, SHOP.deep, SHOP.high, { top: flat(hex("#ffd879")), left: speckled(yellow, [darker(yellow, 0.92), 0.15]), right: flat(darker(yellow, 0.66)) });
+  piece(2, 16, 12, 30, open ? hex("#1d2a33") : hex("#35505c"));
+  for (let i = 0; i < Math.min(seeds, MOST_SEEDS); i++) {
+    const [left, low] = [3 + (i % 4) * 3.2, 25 - Math.floor(i / 4) * 5.6];
+    piece(left, left + 2.4, low, low + 4, PACKETS[(i * 5 + Math.floor(i / 4)) % PACKETS.length], 0.6);
+    piece(left, left + 2.4, low + 3, low + 4, hex("#fff5dc"), 0.7);
+  }
+  for (const low of [18.6, 24.2]) piece(2, 16, low, low + 0.8, hex("#93592f"), 0.5);
+  // The slot for the coins, its light, and where the seeds come out
+  piece(17, 20, 20, 27, hex("#fff5dc"));
+  piece(18, 19, 22, 26, hex("#2a1a20"), 0.6);
+  piece(17.4, 19.6, 14, 16.5, hex(open ? "#d8322c" : "#6cb743"), 0.6);
+  piece(4, 14, 3, 8, hex("#2a1a20"));
+  piece(4, 14, 7, 8, darker(yellow, 0.7), 0.6);
+  // The door, open towards whoever refills it
+  if (open) picture.shape([[x + 1, front, 31], [x + 1, front + 11, 31], [x + 1, front + 11, 11], [x + 1, front, 11]], (px, py) => ((px + py * 2) % 9 < 2 ? hex("#ffffff") : GLASS), 1, 0.4);
+  else for (let i = 0; i < 9; i++) picture.dot(x + 4 + i * 0.6, front, 28 - i, hex("#a9d4dc"));
+  // A sprout on top, so it is clear what it sells
+  const [sx, sy] = [x + SHOP.wide / 2, y + SHOP.deep / 2];
+  picture.line([sx, sy, SHOP.high], [sx, sy, SHOP.high + 6], LEAVES.bush[1], 2);
+  const next = random("machine");
+  for (const side of [1, -1]) picture.ball(sx + side * 3, sy - side * 3, SHOP.high + 7, 3.4, 2.6, LEAVES.bush, next, 0.12);
+  return { label: picture.at(sx, sy, SHOP.high + 10), spot: [x + 12, front + 8, 0] };
+}
+
 // ---------- The greenhouse, from outside ----------
 
 const HOUSE = { x: 26, y: 20, wide: 118, deep: 62, wall: 26, roof: 22 };
@@ -363,13 +407,14 @@ function smallPot(picture, x, y, z, seed) {
 
 // ---------- The greenhouse, from inside ----------
 
-const TABLE = { long: 4, gap: 46, step: 50, deep: 17, high: 13 };
+export const TABLE = { long: 3, gap: 64, label: 58, step: 50, deep: 17, high: 13 };
 const aisleOf = (row) => 16 + row * TABLE.step + TABLE.deep + 15;
 
 // "pots" are { id, look: { step, late } }.
-export function drawGreenhouse(pots) {
+export function drawGreenhouse(pots, machine = {}) {
   const rows = Math.max(3, Math.ceil(pots.length / TABLE.long));
-  const wide = TABLE.long * TABLE.gap + 34;
+  const tables = TABLE.long * TABLE.gap + 10; // how long they are
+  const wide = tables + 56; // with room for the seed machine at the end
   const deep = rows * TABLE.step + 26;
   const wall = 46;
   const picture = new Picture(wide, deep, wall + 8, 20);
@@ -392,8 +437,8 @@ export function drawGreenhouse(pots) {
   for (let row = 0; row < rows; row++) {
     const y = 16 + row * TABLE.step;
     picture.draw(THINGS);
-    for (const x of [16, wide - 22]) for (const back of [0, TABLE.deep - 3]) picture.box(x, y + back, 0, 3, 3, TABLE.high - 7, wood(POST));
-    picture.box(12, y, TABLE.high - 7, wide - 24, TABLE.deep, 7, wood(PLANK));
+    for (const x of [16, tables + 2]) for (const back of [0, TABLE.deep - 3]) picture.box(x, y + back, 0, 3, 3, TABLE.high - 7, wood(POST));
+    picture.box(12, y, TABLE.high - 7, tables, TABLE.deep, 7, wood(PLANK));
     for (let column = 0; column < TABLE.long; column++) {
       const i = row * TABLE.long + column;
       if (i >= pots.length) break;
@@ -401,21 +446,24 @@ export function drawGreenhouse(pots) {
       picture.draw(FIRST + i);
       if (pots[i].look) pot(picture, x, y + TABLE.deep / 2 - 1, TABLE.high, pots[i].look, pots[i].id);
       places.push({
-        id: pots[i].id, owner: FIRST + i, label: picture.at(x - TABLE.gap / 2 + 2, y + TABLE.deep, TABLE.high), plant: picture.at(x, y + TABLE.deep / 2, TABLE.high),
+        id: pots[i].id, owner: FIRST + i, label: picture.at(x - TABLE.label / 2, y + TABLE.deep, TABLE.high), plant: picture.at(x, y + TABLE.deep / 2, TABLE.high),
         spot: [x - 14, y + TABLE.deep - 4, TABLE.high], lane: aisleOf(row),
       });
     }
   }
+  const shop = seedMachine(picture, tables + 25, 4, machine);
   picture.finish();
   return {
     ...result(picture),
     places: places.map((place) => ({ ...place, top: topOf(picture, place.owner) })),
+    machine: shop.label,
     land: {
       lanes: Array.from({ length: rows }, (_, row) => aisleOf(row)),
-      cross: wide - 6,
+      cross: tables + 24,
       from: 14,
       to: wide - 10,
-      door: { spot: [wide - 6, deep - 4, 0], lane: aisleOf(rows - 1) },
+      door: { spot: [tables + 24, deep - 4, 0], lane: aisleOf(rows - 1) },
+      machine: { spot: shop.spot, lane: aisleOf(0) },
     },
   };
 }

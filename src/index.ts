@@ -1,6 +1,7 @@
 import { OAuthError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import appSdk from "../node_modules/@modelcontextprotocol/ext-apps/dist/src/app-with-deps.js";
 import { getAccess } from "./access";
+import { gardenClients } from "./clients";
 import { gardenPage, markSeen, webGarden } from "./garden";
 import { authorize, canRegister, hasOwner, pageHeaders, setupPage, webAccess, webLogin, webLogout } from "./login";
 import { mcp } from "./mcp";
@@ -69,7 +70,7 @@ async function handleMcp(request: Request, props: Props, origin: string) {
 }
 
 async function handleWeb(request: Request) {
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
   if (pathname === "/authorize") return authorize(request);
   if (pathname === "/app-sdk.js") {
     // The MCP Apps library for the garden widget. It holds nothing private, and the widget runs on the chat app's domain.
@@ -87,10 +88,17 @@ async function handleWeb(request: Request) {
     if (visit.renewed) headers.set("set-cookie", visit.renewed);
     return new Response(gardenPage("web", "", wordsFor(request).lang), { headers });
   }
-  if (pathname === "/garden.json" || (pathname === "/seen" && request.method === "POST")) {
+  if (pathname === "/garden.json" || pathname === "/clients.json" || (pathname === "/seen" && request.method === "POST")) {
     const visit = await webAccess(request);
     if (!visit) return Response.json({ error: "Log in" }, { status: 401 });
     if (pathname === "/garden.json") return Response.json(await webGarden(visit.access), { headers: { "cache-control": "no-store" } });
+    if (pathname === "/clients.json") {
+      const headers = { "content-type": "application/json", "cache-control": "no-store" };
+      return gardenClients(visit.access, searchParams.get("id")).then(
+        (clients) => new Response(clients, { headers }),
+        (error) => Response.json({ error: String(error?.message ?? error) }, { status: 404 }),
+      );
+    }
     const sent = (await request.json().catch(() => null)) as { at?: unknown; sizes?: unknown } | null;
     await markSeen(visit.access, sent?.at, sent?.sizes);
     return new Response(null, { status: 204 });

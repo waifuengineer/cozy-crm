@@ -27,10 +27,10 @@ async function won(name, more = {}) {
 test("the tools say what they do to the data", async () => {
   const { tools } = await crm.client.listTools();
   assert.deepEqual(
-    tools.map((tool) => tool.name).filter((name) => name !== "garden_data" && name !== "view_garden").sort(),
+    tools.map((tool) => tool.name).filter((name) => !name.includes("garden")).sort(),
     ["annotate", "archive", "invite", "open_record", "record_payment", "remove_user", "save_business", "save_charge", "save_record", "save_stage", "search", "summary"],
   );
-  for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, ["search", "open_record", "summary", "view_garden", "garden_data"].includes(tool.name), tool.name);
+  for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, ["search", "open_record", "summary", "view_garden", "garden_clients", "garden_data"].includes(tool.name), tool.name);
   assert.match(crm.client.getInstructions(), new RegExp(`Kaze, who sees everything.*Carpentry \\(MXN, ${ZONE}\\)`));
 });
 

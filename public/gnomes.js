@@ -32,10 +32,12 @@ const HELD = {
   chop: { at: [3, 3], rows: ["hhhhhgG", "....GGG"] },
   pot: { at: [-3, 15], rows: [".l.L.l.", ".LlLlL.", "..lLl..", ".PPPPP.", "..ppp..", "..ppp.."] },
   crate: { at: [-4, 15], rows: [".o.y.o.y.", "oyoLoyoyo", "HHHHHHHHH", "hhhhhhhhh", "HHHHHHHHH"] },
+  seeds: { at: [-2, 16], rows: ["wwwww", "ooooo", "oLLLo", "ooloo", "ooooo"] },
+  sack: { at: [-4, 15], rows: ["...h.h...", "...HhH...", "..HHHHH..", ".HHHLHHH.", ".HHLLLHH.", ".hHHHHHh."] },
   coin: { at: [-2, 17], rows: [".yyy.", "yYyyy", "yYyyy", ".yyy."] },
 };
 const SLEEP = ["www", "..w", ".w.", "www"];
-const LIFTED = ["pot", "crate", "coin"];
+const LIFTED = ["pot", "crate", "coin", "seeds", "sack"];
 
 // Everything a gnome shows now, as [x, up, color]: pixels from the point where it stands.
 function pixelsOf({ coat, turn, pose, hold, blink, frame, wet, worry, asleep }) {
@@ -192,13 +194,27 @@ export function gnomes({ count, places, chores, land, next = Math.random }) {
     }
   }
 
-  // Acts one of the things that happened. "show" changes how its plant looks, and "harvest" adds it to the crates.
-  function* act(gnome, { kind }, place, look, { show, harvest }) {
+  // Acts one of the things that happened. "show" changes how its plant looks, "harvest" adds it to the crates,
+  // and "machine" changes the seed machine: "full" goes from 0, as it was before, to 1, as it is now.
+  function* act(gnome, { kind, clients }, place, look, { show, harvest, machine }) {
     const comeOut = (hold) => Object.assign(gnome, { x: land.door.spot[0], y: land.door.spot[1], z: 0, lane: land.door.lane, hold });
     if (kind === "finished") {
       gnome.hold = "crate";
       yield* walk(gnome, land.harvest, land, RUN);
       harvest();
+      return yield* cheer(gnome);
+    }
+    if (kind === "contacts") {
+      gnome.hold = "sack";
+      yield* walk(gnome, land.machine, land, RUN);
+      machine({ open: true, full: 0 });
+      yield* pause(9);
+      machine({ open: true, full: 0.5 });
+      yield* pause(9);
+      machine({ open: true, full: 1 });
+      gnome.hold = null;
+      yield* pause(6);
+      machine({ open: false, full: 1 });
       return yield* cheer(gnome);
     }
     if (!place) {
@@ -209,7 +225,17 @@ export function gnomes({ count, places, chores, land, next = Math.random }) {
       yield* pause(20);
       return;
     }
-    if (kind === "won" || kind === "new") comeOut("pot");
+    if (kind === "new" && clients.length) {
+      // Their seed was in the machine, since they were only a contact.
+      gnome.hold = "coin";
+      yield* walk(gnome, land.machine, land, RUN);
+      yield* pause(8);
+      gnome.hold = null;
+      machine({ open: false, full: 1 });
+      yield* pause(5);
+      gnome.hold = "seeds";
+      yield* pause(8);
+    } else if (kind === "won" || kind === "new") comeOut("pot");
     yield* walk(gnome, place, land, RUN);
     gnome.hold = null;
     if (kind === "won" || kind === "new" || kind === "grew") {
@@ -244,7 +270,8 @@ export function gnomes({ count, places, chores, land, next = Math.random }) {
     },
     tell(event, look, changes) {
       const place = placeOf(event.project);
-      const far = (gnome) => (gnome.plant === event.project ? -1 : place ? Math.hypot(gnome.x - place.spot[0], gnome.y - place.spot[1]) : 0);
+      const near = event.kind === "contacts" || (event.kind === "new" && event.clients.length) ? land.machine : place;
+      const far = (gnome) => (gnome.plant && gnome.plant === event.project ? -1 : near ? Math.hypot(gnome.x - near.spot[0], gnome.y - near.spot[1]) : 0);
       const gnome = crew.reduce((best, other) => (far(other) < far(best) ? other : best));
       Object.assign(gnome, rested, { plant: event.project });
       gnome.task = act(gnome, event, place, look, changes);
