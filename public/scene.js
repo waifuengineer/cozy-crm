@@ -44,6 +44,9 @@ const bedAt = (i) => {
   return [EDGE + column * STEP.x + (column >= ROW / 2 ? PATH : 0), BACK + Math.floor(i / ROW) * STEP.y + 18];
 };
 
+// Where the gnomes walk: the path at the back, and the grass in front of each row of beds.
+const laneOf = (row) => BACK + 61 + row * STEP.y;
+
 // Numbers for "what was drawn here". Projects start at 100.
 const GROUND = 1;
 const THINGS = 2;
@@ -61,8 +64,9 @@ const TREES = [
 ];
 const BUSHES = [6, 9, 12.5, 16];
 
-// Draws a plant standing at a point. "look" is { kind, size, season, late }.
+// Draws a plant standing at a point. "look" is { kind, size, season, late }, or null when nothing is planted yet.
 function plant(picture, x, y, z, look, seed) {
+  if (!look) return;
   const next = random(seed);
   if (look.season === "dry") return trunk(picture, x, y, z, look, next);
   const shades = look.late ? LEAVES.dry : look.season === "autumn" ? LEAVES.autumn : LEAVES[look.kind];
@@ -148,7 +152,7 @@ function pot(picture, x, y, z, { step, late }, seed) {
 
 // ---------- The garden ----------
 
-// "beds" are { id, look }. Returns the picture and where everything is, for the labels and the taps.
+// "beds" are { id, look }. Returns the picture and where everything is, for the labels, the taps and the gnomes.
 export function drawGarden({ beds, pots = 0, finished = 0 }) {
   const rows = Math.max(2, Math.ceil(beds.length / ROW));
   const free = beds.length >= rows * ROW ? 2 : 0; // when it is full, there is new land next to it
@@ -200,7 +204,10 @@ export function drawGarden({ beds, pots = 0, finished = 0 }) {
     picture.draw(owner);
     const [px, py] = [x + BED.wide / 2, y + BED.deep / 2 - 1];
     plant(picture, px, py, BED.high, look, id);
-    return { id, owner, label: picture.at(x, y + BED.deep, BED.high), plant: picture.at(px, py, BED.high) };
+    return {
+      id, owner, label: picture.at(x, y + BED.deep, BED.high), plant: picture.at(px, py, BED.high),
+      spot: [x + 8, y + BED.deep - 4, BED.high], lane: laneOf(Math.floor(i / ROW)),
+    };
   });
   // The rest of the last row
   const spots = [];
@@ -220,10 +227,21 @@ export function drawGarden({ beds, pots = 0, finished = 0 }) {
     free: spots.map(([x, y]) => picture.at(x + BED.wide / 2, y + BED.deep / 2)),
     greenhouse: picture.at(HOUSE.x + HOUSE.wide / 2, HOUSE.y + HOUSE.deep / 2, HOUSE.wall + HOUSE.roof),
     harvest,
+    land: {
+      lanes: [BACK, ...Array.from({ length: rows }, (_, row) => laneOf(row))],
+      cross: across + 8,
+      from: 14,
+      to: WIDE - 14,
+      door: { spot: [HOUSE.x + 55, HOUSE.y + HOUSE.deep + 5, 0], lane: BACK },
+      harvest: { spot: [WIDE - 84, 62, 0], lane: BACK },
+    },
   };
 }
 
-const result = ({ width, height, colors, owner }) => ({ width, height, pixels: colors, owner });
+const result = (picture) => {
+  const { width, height, colors, owner, depth } = picture;
+  return { width, height, pixels: colors, owner, depth, at: (...point) => picture.at(...point) };
+};
 
 // The highest pixel of a plant, to put the "!" on it.
 function topOf({ owner, width, height }, wanted) {
@@ -247,8 +265,9 @@ function fence(picture, x1, y1, x2, y2) {
 function bed(picture, x, y, look, next) {
   const { wide, deep, high } = BED;
   picture.box(x, y, 0, wide, deep, high, wood(PLANK));
-  const inside = look.season === "winter" && !look.late ? snowySoil : soil;
+  const inside = look?.season === "winter" && !look.late ? snowySoil : soil;
   picture.shape([[x + 3, y + 3, high + 0.1], [x + wide - 3, y + 3, high + 0.1], [x + wide - 3, y + deep - 3, high + 0.1], [x + 3, y + deep - 3, high + 0.1]], inside);
+  if (!look) return;
   if (look.season === "green" && !look.late) {
     for (const [dx, dy] of [[8, 8], [12, 19], [46, 9], [50, 18]]) if (next() < 0.7) sprout(picture, x + dx, y + dy, high, next);
   }
@@ -345,6 +364,7 @@ function smallPot(picture, x, y, z, seed) {
 // ---------- The greenhouse, from inside ----------
 
 const TABLE = { long: 4, gap: 46, step: 50, deep: 17, high: 13 };
+const aisleOf = (row) => 16 + row * TABLE.step + TABLE.deep + 15;
 
 // "pots" are { id, look: { step, late } }.
 export function drawGreenhouse(pots) {
@@ -379,10 +399,23 @@ export function drawGreenhouse(pots) {
       if (i >= pots.length) break;
       const x = 12 + (column + 0.5) * TABLE.gap;
       picture.draw(FIRST + i);
-      pot(picture, x, y + TABLE.deep / 2 - 1, TABLE.high, pots[i].look, pots[i].id);
-      places.push({ id: pots[i].id, owner: FIRST + i, label: picture.at(x - TABLE.gap / 2 + 2, y + TABLE.deep, TABLE.high), plant: picture.at(x, y + TABLE.deep / 2, TABLE.high) });
+      if (pots[i].look) pot(picture, x, y + TABLE.deep / 2 - 1, TABLE.high, pots[i].look, pots[i].id);
+      places.push({
+        id: pots[i].id, owner: FIRST + i, label: picture.at(x - TABLE.gap / 2 + 2, y + TABLE.deep, TABLE.high), plant: picture.at(x, y + TABLE.deep / 2, TABLE.high),
+        spot: [x - 14, y + TABLE.deep - 4, TABLE.high], lane: aisleOf(row),
+      });
     }
   }
   picture.finish();
-  return { ...result(picture), places: places.map((place) => ({ ...place, top: topOf(picture, place.owner) })) };
+  return {
+    ...result(picture),
+    places: places.map((place) => ({ ...place, top: topOf(picture, place.owner) })),
+    land: {
+      lanes: Array.from({ length: rows }, (_, row) => aisleOf(row)),
+      cross: wide - 6,
+      from: 14,
+      to: wide - 10,
+      door: { spot: [wide - 6, deep - 4, 0], lane: aisleOf(rows - 1) },
+    },
+  };
 }

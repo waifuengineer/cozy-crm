@@ -42,7 +42,8 @@ main { position: relative; min-width: 0; overflow: hidden; background: linear-gr
 #scroll { position: absolute; inset: 0; display: grid; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 #scroll::-webkit-scrollbar { display: none; }
 #world { position: relative; margin: auto; }
-#picture { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#picture, #gnomes { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#gnomes { pointer-events: none; }
 #picture.over { cursor: pointer; }
 .dragging, .dragging * { cursor: grabbing !important; user-select: none; }
 
@@ -60,6 +61,7 @@ main { position: relative; min-width: 0; overflow: hidden; background: linear-gr
 .wood.table b { font-size: calc(var(--px) * 5.6); }
 .wood.chosen, .wood:hover { color: var(--gold); }
 .free { color: #fff6e6; font: 500 calc(var(--px) * 7)/1 var(--pixel); transform: translate(-50%, -50%) skewY(26.565deg); }
+.alert, .pill, .sign { z-index: 1; } /* over the gnomes */
 .alert {
   width: calc(9 * var(--px)); height: calc(10 * var(--px)); transform: translate(-50%, -115%); text-align: center; pointer-events: none;
   background: #fff; border: var(--px) solid var(--ink); border-radius: calc(var(--px) * 2); color: var(--red); font: 700 calc(7 * var(--px))/calc(8 * var(--px)) var(--pixel); animation: hop 1.6s steps(2) infinite;
@@ -133,6 +135,7 @@ footer button { border: 0; background: none; color: inherit; text-decoration: un
   #handle { display: block; flex: none; height: 1.4rem; margin: 0 -1.1rem -1rem; border: 0; background: none; }
   #handle::before { content: ""; display: block; width: 3rem; height: .35rem; margin: auto; border-radius: 1rem; background: #cdbb92; }
   #away { flex-direction: column; align-items: stretch; }
+  .telling #world { margin-bottom: 14rem; } /* so the box doesn't cover the last beds */
   .actions { justify-content: flex-end; }
 }
 

@@ -19,7 +19,8 @@ CREATE TABLE users (
   is_owner INTEGER NOT NULL DEFAULT 0,
   sees_all INTEGER NOT NULL DEFAULT 0,
   session INTEGER NOT NULL DEFAULT 1, -- goes up to log the user out everywhere
-  last_visit_at TEXT,
+  last_visit_at TEXT, -- to the garden page
+  last_visit_sizes TEXT, -- how big each plant was then, like { "id": "bed 2" }, to tell which ones grew
   created_at TEXT NOT NULL,
   removed_at TEXT
 );

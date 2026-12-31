@@ -91,8 +91,8 @@ async function handleWeb(request: Request) {
     const visit = await webAccess(request);
     if (!visit) return Response.json({ error: "Log in" }, { status: 401 });
     if (pathname === "/garden.json") return Response.json(await webGarden(visit.access), { headers: { "cache-control": "no-store" } });
-    const sent = (await request.json().catch(() => null)) as { at?: unknown } | null;
-    await markSeen(visit.access, sent?.at);
+    const sent = (await request.json().catch(() => null)) as { at?: unknown; sizes?: unknown } | null;
+    await markSeen(visit.access, sent?.at, sent?.sizes);
     return new Response(null, { status: 204 });
   }
   return new Response("Not found", { status: 404 });

@@ -120,10 +120,19 @@ It is for looking, not for typing. It opens on its own page, at the address of t
 
 - A lost lead leaves the greenhouse. A dry trunk leaves after 30 days. A plant in winter leaves after 60 days, if nothing is late, and counts as finished. It turns green again if a new stage is won.
 - The sizes start at about 1,500, 6,000 and 20,000 dollars, taken roughly to the currency of the business. Each business can set its own.
-- "While you were away" tells what happened since your last visit to the page: what was saved, and what only needed time to pass.
+- "While you were away" tells what happened since your last visit to the page: what was saved, what grew, and what only needed time to pass.
 - Everything is worked out when it opens. There are no background jobs and no live connection.
 
 There are no image files. `public/pixels.js` is a small renderer for isometric pixel art, `public/scene.js` builds the garden and the greenhouse with it, and `public/garden.js` is the page around them.
+
+### The gnomes
+
+Small ones, with a pointed red hat. They only live on the screen, in `public/gnomes.js`: they go by what the garden already knows, and never change anything.
+
+- **Every day** they water what is green, and first what is charged within a week. They rake what is in autumn, shovel the snow in winter and worry next to what is late. In between they walk around, sit, nap or go into the greenhouse.
+- **While you were away** they act out what happened, one thing at a time. The plant looks as it was until a gnome gets there. What is new comes out of the greenhouse in a pot, is planted small, watered, and then it grows. What grew is watered first too. A payment is a coin, what finished goes to the harvest in a crate, and the pot of what was lost is taken out.
+- To know what grew, the page saves how big each plant was on your last visit.
+- For who asked their device for less movement, they stand still.
 
 ## Documents
 

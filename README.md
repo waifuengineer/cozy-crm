@@ -12,7 +12,7 @@ A CRM usually asks you to stop working and fill in a form, so it is empty by the
 
 - **You talk, it writes.** "Laura wants a kitchen, I quoted her 85 thousand" becomes a client, a project and a quote.
 - **All your businesses in one place.** Each one with its currency, its time zone and its people. Someone you invite to one doesn't know that the others exist.
-- **You see how it's going at a glance.** What is won grows in the garden, leads wait in the greenhouse, and whatever needs you wilts and gets a "!".
+- **You see how it's going at a glance.** What is won grows in the garden, leads wait in the greenhouse, and whatever needs you wilts and gets a "!". Some gnomes look after it, and act out what happened while you were away.
 - **It's yours.** The data is in your own Cloudflare account. There is no company in the middle and nothing to subscribe to.
 
 You can tell it things like:

@@ -1,5 +1,6 @@
 // The garden page. The same code runs on the web page and inside the chat, as an MCP App.
 // What changes is where the data comes from: see "Data" at the end.
+import { choresOf, FRAME, gnomes, lookBefore } from "./gnomes.js";
 import { BED, drawGarden, drawGreenhouse, GREENHOUSE, HARVEST } from "./scene.js";
 import { wordsIn } from "./words.js";
 
@@ -13,6 +14,8 @@ let state; // what the server sent
 let business = ""; // the one chosen in the filter. Empty: all of them
 let inside = false; // looking at the greenhouse from inside
 let scene; // the picture on the screen, and where everything is in it
+let crew; // the gnomes
+let acting = null; // while the gnomes show what happened: { id, look, finished }, how things were before it
 let scale = 2;
 let chosen = null; // the project with its card open
 
@@ -86,17 +89,64 @@ function showFilter() {
 // ---------- The picture ----------
 
 function draw() {
+  acting = null;
+  drawPlants();
   const beds = shown("bed");
   const pots = shown("pot");
-  scene = inside
-    ? drawGreenhouse(pots.map(({ id, look }) => ({ id, look })))
-    : drawGarden({ beds: beds.map(({ id, look }) => ({ id, look })), pots: pots.length, finished: shown("finished").length });
-  const canvas = $("picture");
-  canvas.width = scene.width;
-  canvas.height = scene.height;
-  canvas.getContext("2d").putImageData(new ImageData(scene.pixels, scene.width), 0, 0);
   labels(inside ? pots : beds, pots);
+  const plants = inside ? pots : beds;
+  crew = gnomes({ count: Math.min(5, 2 + Math.floor(plants.length / 3)), places: scene.places, chores: choresOf(plants, state.today), land: scene.land });
+  if (still) crew.settle();
+  drawGnomes();
   resize();
+}
+
+function drawPlants() {
+  const plants = (place) => shown(place).map(({ id, look }) => ({ id, look: acting?.id === id ? acting.look : look }));
+  const finished = shown("finished").length - (acting?.finished ?? 0);
+  scene = inside ? drawGreenhouse(plants("pot")) : drawGarden({ beds: plants("bed"), pots: shown("pot").length, finished });
+  for (const id of ["picture", "gnomes"]) Object.assign($(id), { width: scene.width, height: scene.height });
+  $("picture").getContext("2d").putImageData(new ImageData(scene.pixels, scene.width), 0, 0);
+}
+
+function drawGnomes() {
+  const brush = $("gnomes").getContext("2d");
+  brush.clearRect(0, 0, scene.width, scene.height);
+  crew.paint(brush, scene);
+}
+
+// The browser stops calling this when nobody is looking at the page.
+let lastFrame = 0;
+function animate(time) {
+  requestAnimationFrame(animate);
+  if (!crew || time - lastFrame < FRAME) return;
+  lastFrame = time;
+  crew.step();
+  drawGnomes();
+}
+
+// A gnome shows one of the things that happened. The plant looks as it was until the gnome gets there.
+function actOut(event) {
+  const project = state.projects.find((other) => other.id === event.project);
+  stopActing();
+  if (still || (project?.place === "finished") !== (event.kind === "finished")) return;
+  const change = (now) => {
+    acting = now;
+    drawPlants();
+  };
+  if (project) change({ id: project.id, look: lookBefore(event, project), finished: event.kind === "finished" ? 1 : 0 });
+  const mine = crew.tell(event, project?.look, {
+    show: (look) => mine === crew.telling && change({ id: project.id, look }),
+    harvest: () => mine === crew.telling && change(null),
+  });
+}
+
+// Everything as it is now, also if a gnome was in the middle of something.
+function stopActing() {
+  if (crew) crew.telling = null;
+  if (!acting) return;
+  acting = null;
+  drawPlants();
 }
 
 // The labels are real text over the picture, tilted like the wood they are written on.
@@ -359,24 +409,33 @@ function showAway({ events }) {
   if (!events.length) return seen();
   const end = () => {
     box.hidden = true;
+    document.body.classList.remove("telling");
+    stopActing();
     close();
     seen();
   };
   const show = (...content) => {
     box.replaceChildren(make("div", {}, make("h2", { text: words.away }), ...content[0]), make("div", { className: "actions" }, ...content[1]));
     box.hidden = false;
+    document.body.classList.add("telling");
   };
   const skip = () => make("button", { className: "main", text: words.skip, onclick: end });
   const step = (i) => {
     const event = events[i];
     const last = i === events.length - 1;
-    close();
-    if (["bed", "pot"].includes(state.projects.find((project) => project.id === event.project)?.place)) choose(event.project);
-    else if (event.kind === "finished") showHarvest();
+    const place = state.projects.find((project) => project.id === event.project)?.place;
+    // What was lost isn't drawn any more, but its pot was in the greenhouse.
+    const inGreenhouse = place === "pot" || (!place && event.kind === "lost");
+    if (inGreenhouse !== inside) enter(inGreenhouse);
     show([make("p", { text: eventText(event) }), make("p", { className: "soft", text: `${i + 1} / ${events.length}` })], [
       !last && make("button", { text: words.skip, onclick: end }),
       make("button", { className: "main", text: last ? words.done : words.nextOne, onclick: () => (last ? end() : step(i + 1)) }),
     ].filter(Boolean));
+    actOut(event);
+    // Where it happens goes in the middle of what the box leaves free. The box already says it, so there is no card.
+    const spot = scene.places.find((other) => other.id === event.project)?.plant ?? (event.kind === "finished" ? scene.harvest : inGreenhouse && scene.at(...scene.land.door.spot));
+    if (spot) center(spot[0], spot[1] + box.offsetHeight / 2 / scale, true);
+    $("labels").querySelector(`[data-id="${CSS.escape(event.project)}"]`)?.classList.add("chosen");
   };
   // Many things are told all at once, in a list.
   const summary = () => show([make("ul", {}, ...events.map((event) => make("li", { text: eventText(event) })))], [make("button", { className: "main", text: words.done, onclick: end })]);
@@ -435,7 +494,8 @@ async function openOnWeb() {
   }
   if (!response.ok) throw new Error(`Error ${response.status}`);
   const data = await response.json();
-  seen = () => void fetch("/seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ at: data.at }) }).catch(() => {});
+  const sizes = Object.fromEntries(data.projects.filter(({ place }) => place !== "finished").map(({ id, place, look }) => [id, `${place} ${place === "pot" ? look.step : look.size}`]));
+  seen = () => void fetch("/seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ at: data.at, sizes }) }).catch(() => {});
   show(data);
   showAway(data.away);
   const logout = document.querySelector("footer form");
@@ -492,6 +552,7 @@ async function open() {
 const own = navigator.languages?.find((code) => code.startsWith(language)) ?? navigator.language;
 speak(inChat || own.startsWith(language) ? own : language);
 clouds();
+if (!still) requestAnimationFrame(animate);
 new ResizeObserver(resize).observe($("scroll"));
 addEventListener("keydown", (event) => event.key === "Escape" && (chosen || !$("card").hidden ? close() : inside && enter(false)));
 document.documentElement.style.setProperty("--bed-wide", BED.wide);

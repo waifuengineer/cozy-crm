@@ -12,6 +12,7 @@ export type User = {
   sees_all: number;
   session: number;
   last_visit_at: string | null;
+  last_visit_sizes: string | null;
 };
 
 export type Business = {

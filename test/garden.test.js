@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { addDays, addMonths } from "../src/billing.ts";
 import { drawGarden, drawGreenhouse } from "../public/scene.js";
+import { choresOf, gnomes, lookBefore } from "../public/gnomes.js";
+import { random } from "../public/pixels.js";
 import { wordsIn } from "../public/words.js";
 import { ADMIN, connectAs, post, startServer, webLogin } from "./server.js";
 
@@ -22,7 +24,7 @@ before(async () => {
 after(() => server?.close());
 
 const garden = async (who = cookie) => (await fetch(`${server.url}/garden.json`, { headers: { cookie: who } })).json();
-const see = (at, who = cookie) => post(`${server.url}/seen`, JSON.stringify({ at }), { cookie: who });
+const see = (at, sizes, who = cookie) => post(`${server.url}/seen`, JSON.stringify({ at, sizes }), { cookie: who });
 const kinds = async (who) => (await garden(who)).away.events.map((event) => `${event.kind} ${event.name}`);
 // As if the last visit had been some days ago.
 const lastVisit = (days) => server.sql(`UPDATE users SET last_visit_at = '${new Date(Date.now() - days * 86400000).toISOString()}'`);
@@ -48,7 +50,7 @@ test("the page asks for the login, and its files can be read from the chat", asy
     assert.equal(file.status, 200, path);
     assert.equal(file.headers.get("access-control-allow-origin"), "*", path);
   }
-  for (const path of ["/scene.js", "/pixels.js", "/words.js", "/app-sdk.js", "/fonts/nunito.woff2", "/icon-512.png"]) assert.equal((await fetch(server.url + path)).status, 200, path);
+  for (const path of ["/scene.js", "/pixels.js", "/gnomes.js", "/words.js", "/app-sdk.js", "/fonts/nunito.woff2", "/icon-512.png"]) assert.equal((await fetch(server.url + path)).status, 200, path);
 });
 
 test("shows the pots, the plants and the money", async () => {
@@ -106,6 +108,21 @@ test("time alone brings the autumn, the winter and what is late", async () => {
   assert.deepEqual(await kinds(), ["late Lead", "autumn Ending", "winter Over"]);
 });
 
+test("tells which plants grew since the last visit", async () => {
+  const seed = await add("Seed", "lead");
+  const tree = await add("Sapling", "won", { amount: 100, frequency: "monthly", starts_on: today });
+  const { at } = await garden();
+  await see(at, { [seed.id]: "pot 1", [tree.id]: "bed 1", bad: "bed 99", [`${tree.id} `]: ["bed 1"] });
+  assert.deepEqual(await kinds(), []);
+  await crm("save_stage", { id: seed.stage, status: "proposal" });
+  await crm("save_charge", { stage: tree.stage, amount: 90000, frequency: "monthly", starts_on: today });
+  const { away } = await garden();
+  assert.deepEqual(away.events.map(({ kind, name, from }) => [kind, name, from]).sort(), [["grew", "Sapling", 1], ["grew", "Seed", 1]]);
+  // The page may send anything, and it is only about what it saw.
+  await see((await garden()).at, "nonsense");
+  assert.deepEqual(await kinds(), []);
+});
+
 test("someone who doesn't see a business doesn't see its plants, or what happened to them", async () => {
   const hidden = await add("Zafiro", "won", { amount: 7777, frequency: "monthly", starts_on: addDays(today, -40) }, "Secret");
   await crm("record_payment", { project: hidden.id, amount: 7777 });
@@ -152,4 +169,102 @@ test("both languages say the same things", () => {
   const shape = (value) => (typeof value === "function" ? value.length : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)])) : typeof value);
   assert.deepEqual(shape(wordsIn("es-MX")), shape(wordsIn("en")));
   assert.equal(wordsIn("fr").garden, "My garden");
+});
+
+// ---------- The gnomes ----------
+
+const look = (season, more = {}) => ({ kind: "tree", size: 3, season, late: false, step: 0, ...more });
+const BEDS = [
+  { id: "green", place: "bed", look: look("green"), next_charge: "2026-05-04" },
+  { id: "late", place: "bed", look: look("green", { late: true }), next_charge: "2026-05-04" },
+  { id: "autumn", place: "bed", look: look("autumn"), next_charge: "2026-05-20" },
+  { id: "winter", place: "bed", look: look("winter"), next_charge: null },
+  { id: "dry", place: "bed", look: look("dry"), next_charge: null },
+];
+const POTS = [{ id: "pot", place: "pot", look: { kind: "bush", size: 1, season: "green", late: false, step: 4 }, next_charge: null }];
+
+function crewIn(scene, projects, count = 4) {
+  return gnomes({ count, places: scene.places, chores: choresOf(projects, "2026-05-01"), land: scene.land, next: random("test") });
+}
+
+// Runs a gnome until it has shown what happened, and says how the plant looked along the way.
+function tell(event, projects = BEDS, draw = () => drawGarden({ beds: projects, pots: 1, finished: 2 })) {
+  const band = crewIn(draw(), projects, 1);
+  const seen = [];
+  const before = band.crew[0].task;
+  band.tell(event, projects.find((project) => project.id === event.project)?.look, { show: (now) => seen.push(now), harvest: () => seen.push("harvest") });
+  const { task } = band.crew[0];
+  assert.notEqual(task, before);
+  const held = new Set();
+  let frames = 0;
+  while (band.crew[0].task === task && frames++ < 1000) {
+    band.step();
+    held.add(band.crew[0].hold);
+  }
+  assert.ok(frames < 250, `${event.kind} took ${frames} frames`);
+  return { seen, held };
+}
+
+test("each plant gets the care it needs", () => {
+  assert.deepEqual(choresOf(BEDS, "2026-05-01"), [
+    { id: "green", what: "water", soon: true },
+    { id: "late", what: "worry", soon: true },
+    { id: "autumn", what: "rake", soon: false },
+    { id: "winter", what: "shovel", soon: false },
+  ]);
+});
+
+test("the gnomes stay in the garden, and never two at the same plant", () => {
+  for (const [scene, projects] of [
+    [drawGarden({ beds: BEDS, pots: 1, finished: 2 }), BEDS],
+    [drawGarden({ beds: [] }), []],
+    [drawGreenhouse(POTS), POTS],
+    [drawGreenhouse([]), []],
+  ]) {
+    const band = crewIn(scene, projects);
+    const held = new Set();
+    for (let i = 0; i < 6000; i++) {
+      band.step();
+      const plants = band.crew.map((gnome) => gnome.plant).filter(Boolean);
+      assert.equal(new Set(plants).size, plants.length);
+      for (const gnome of band.crew) {
+        const [x, y] = scene.at(gnome.x, gnome.y, gnome.z);
+        assert.ok(x > 0 && y > 0 && x < scene.width && y < scene.height && scene.depth[Math.round(y) * scene.width + Math.round(x)] > -Infinity, `${x} ${y}`);
+        held.add(gnome.hold);
+      }
+    }
+    if (projects === BEDS) for (const tool of ["can", "rake", "shovel"]) assert.ok(held.has(tool), tool);
+    let dots = 0;
+    band.paint({ fillRect: () => dots++ }, scene);
+    band.settle();
+    band.paint({ fillRect: () => dots++ }, scene);
+    assert.ok(dots > 200);
+  }
+});
+
+test("they act out what happened while you were away", () => {
+  const green = BEDS[0];
+  assert.equal(lookBefore({ kind: "won" }, green), null);
+  assert.equal(lookBefore({ kind: "grew", from: 1 }, green).size, 1);
+  assert.equal(lookBefore({ kind: "grew", from: 2 }, POTS[0]).step, 2);
+  assert.equal(lookBefore({ kind: "late" }, BEDS[1]).late, false);
+  assert.equal(lookBefore({ kind: "cancelled" }, BEDS[4]).season, "green");
+  // A bed or a pot with nothing planted yet can be drawn
+  assert.equal(drawGarden({ beds: [{ id: "a", look: null }] }).places.length, 1);
+  assert.equal(drawGreenhouse([{ id: "a", look: null }]).places.length, 1);
+
+  // It is planted small, watered, and only then it grows.
+  const won = tell({ kind: "won", project: "green" });
+  assert.deepEqual(won.seen.map(({ size }) => size), [1, 3]);
+  assert.ok(won.held.has("pot") && won.held.has("can"));
+  assert.deepEqual(tell({ kind: "new", project: "pot" }, POTS, () => drawGreenhouse(POTS)).seen.map(({ step }) => step), [1, 4]);
+  const grew = tell({ kind: "grew", project: "green", from: 1 });
+  assert.deepEqual([grew.seen, grew.held.has("can")], [[green.look], true]);
+  assert.deepEqual(tell({ kind: "finished", project: "gone" }).seen, ["harvest"]);
+  assert.ok(tell({ kind: "payment", project: "green" }).held.has("coin"));
+  assert.ok(tell({ kind: "autumn", project: "autumn" }).held.has("rake"));
+  assert.ok(tell({ kind: "winter", project: "winter" }).held.has("shovel"));
+  assert.ok(tell({ kind: "cancelled", project: "dry" }).held.has("axe"));
+  assert.deepEqual(tell({ kind: "late", project: "late" }).seen, [BEDS[1].look]);
+  assert.ok(tell({ kind: "lost", project: "nowhere" }, POTS, () => drawGreenhouse(POTS)).held.has("pot"));
 });
