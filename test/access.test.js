@@ -61,6 +61,29 @@ test("the shared client only shows what is in her business", async () => {
   assert.deepEqual([everything.projects.length, everything.notes.length, everything.documents.length, everything.follow_ups.length], [2, 2, 2, 2]);
 });
 
+test("the seed machine shows every client, and nothing about the other business", async () => {
+  const [hers, all] = [await ana("garden_clients"), await admin("garden_clients")];
+  assert.deepEqual(hers.map(([id]) => id), all.map(([id]) => id));
+  hides(hers);
+  for (const id of [secret.shared, secret.ownClient]) hides(await ana("garden_clients", { id }));
+  await assert.rejects(ana("garden_clients", { id: secret.project }), /There is no client/);
+  // Not even that something happened there: the day of the last news only counts what she can see.
+  server.sql(`UPDATE clients SET created_at = '2026-01-01T00:00:00Z'; UPDATE log SET at = '2026-01-02T00:00:00Z'; UPDATE log SET at = '2026-01-09T00:00:00Z' WHERE project_id = '${secret.project}'`);
+  const last = (rows, id) => rows.find((row) => row[0] === id)[5];
+  const [later, latest] = [await ana("garden_clients"), await admin("garden_clients")];
+  assert.deepEqual([last(later, secret.ownClient), last(latest, secret.ownClient)], ["2026-01-02", "2026-01-09"]);
+  assert.deepEqual([last(later, secret.shared), last(latest, secret.shared)], ["2026-01-02", "2026-01-09"]);
+  // Nor that something was lost there.
+  const gone = async (id, status) => admin("save_stage", { id, status, reason: "x" });
+  const { project: other } = await admin("save_record", { client: { id: secret.ownClient }, project: { name: `Lost ${SECRET}`, business: secret.business, stage: { status: "lead" } } });
+  await gone(other.stage.id, "lost");
+  assert.ok((await admin("garden_data")).lost_clients.includes(secret.ownClient));
+  const { projects, lost_clients } = await ana("garden_data");
+  assert.deepEqual(lost_clients, []);
+  await admin("archive", { ids: [other.id], confirmed: true });
+  assert.ok(!projects.some((project) => project.client_ids.includes(secret.ownClient)));
+});
+
 test("the search doesn't find it, with any filter", async () => {
   for (const type of [undefined, "client", "project", "note", "document"]) {
     for (const archived of [false, true]) {
