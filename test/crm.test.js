@@ -136,7 +136,8 @@ test("changing the amount leaves the past as it was", async () => {
   assert.equal(change.previous.ends_on, addDays(next, -1));
   const { stages, money } = await crm("open_record", { id: project.id });
   assert.deepEqual(stages[0].charges.map((line) => [line.amount, line.ends_on]), [[1000, addDays(next, -1)], [1500, null]]);
-  assert.equal(money.late, 3000);
+  // On the 31st, three months ago can be a 30th. Then this month's charge was yesterday, and it is late too.
+  assert.equal(money.late, addMonths(starts_on, 3) === today ? 3000 : 4000);
   assert.equal(money.fixed_income, 1000);
 });
 
@@ -183,19 +184,23 @@ test("a price in parts: down payment, twelve payments, and it isn't fixed income
 
 test("payments: partial, ahead of time, to the right charge, and voided", async () => {
   const project = await won("Garden doors");
-  const { charge } = await crm("save_charge", { stage: project.stage, amount: 1000, frequency: "monthly", starts_on: addMonths(today, -1) });
+  const starts_on = addMonths(today, -1);
+  // On the 31st, a month ago can be a 30th. Then the second charge was yesterday, and it is late too.
+  const isToday = addMonths(starts_on, 1) === today;
+  const late = isToday ? 600 : 1600;
+  const { charge } = await crm("save_charge", { stage: project.stage, amount: 1000, frequency: "monthly", starts_on });
   const first = await crm("record_payment", { project: project.id, amount: 400 });
   assert.equal(first.payment.counts_for.charge, charge.id);
-  assert.equal(first.still_late, 600);
-  assert.deepEqual(first.covers, [{ on: addMonths(today, -1), amount: 400 }]);
-  assert.deepEqual(first.next_charge, { on: today, missing: 1000 });
+  assert.equal(first.still_late, late);
+  assert.deepEqual(first.covers, [{ on: starts_on, amount: 400 }]);
+  assert.deepEqual(first.next_charge, { on: isToday ? today : addMonths(starts_on, 2), missing: 1000 });
   const again = await crm("record_payment", { project: project.id, amount: 400 });
   assert.match(again.warning, /already a payment/);
   await assert.rejects(crm("record_payment", { void: again.payment.id }), /Send the reason/);
   await crm("record_payment", { void: again.payment.id, reason: "Typed twice" });
   await assert.rejects(crm("record_payment", { void: again.payment.id, reason: "x" }), /already voided/);
   const record = await crm("open_record", { id: project.id });
-  assert.equal(record.money.late, 600);
+  assert.equal(record.money.late, late);
   assert.equal(record.payments.length, 2);
   assert.equal(record.payments.find((payment) => payment.id === again.payment.id).voided, "Typed twice");
   await assert.rejects(crm("record_payment", { project: project.id, amount: 1, paid_on: addDays(today, 1) }), /hasn't come yet/);
