@@ -1,0 +1,4 @@
+# The garden inside the chat runs on the domain of the chat app, and loads these files from here.
+/*
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff

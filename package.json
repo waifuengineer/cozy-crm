@@ -1,0 +1,42 @@
+{
+  "name": "cozy-crm",
+  "version": "1.0.0",
+  "description": "A Simple Cozy MCP CRM: tell Claude what happened with your clients and watch your projects grow in a garden. Self-hosted free on Cloudflare.",
+  "private": true,
+  "type": "module",
+  "license": "Beerware",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "check": "tsc",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_USER": {
+        "description": "Your username. Letters, numbers, dots and dashes, like ana or ana.lopez."
+      },
+      "ADMIN_PASSWORD": {
+        "description": "Your password, at least 12 characters. Four random words joined with dashes work well. Whoever has it sees and changes everything."
+      },
+      "DB": {
+        "description": "Where your clients, projects and payments live."
+      },
+      "OAUTH_KV": {
+        "description": "Where the sessions of connected apps live."
+      }
+    }
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  }
+}
